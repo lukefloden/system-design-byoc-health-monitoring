@@ -47,7 +47,7 @@ Kafka is the durable event stream. PostgreSQL stores the current workload projec
 
 ## Status
 
-Planning and infrastructure setup. Application implementation has not started.
+Runnable local tracer slice. The project includes the gateway, evaluator, materializer/stale worker, Fleet API, SSE dashboard, simulator controls, notification policy, fake notification worker, local Redpanda/PostgreSQL Compose file, and core unit tests.
 
 See [the build handoff](docs/BUILD_HANDOFF.md) for event contracts, health semantics, service boundaries, implementation order, Railway context, and acceptance tests.
 
@@ -60,6 +60,43 @@ See [the build handoff](docs/BUILD_HANDOFF.md) for event contracts, health seman
 - Docker Compose for local infrastructure
 - Railway for hosted integration testing
 
+## Local Run
+
+```bash
+bun install
+bun run infra:up
+bun run topics:create
+bun run db:migrate
+bun run dev
+```
+
+Open <http://localhost:3000>, then use the dashboard scenario buttons.
+
+Useful commands:
+
+```bash
+bun run scenario degraded tenant-a
+bun run scenario down tenant-a
+bun run scenario recovery tenant-a
+bun run test
+bun run check
+```
+
+The `dev` script starts:
+
+- `gateway` on port `3001`
+- `web` on port `3000`
+- evaluator consumer group
+- materializer plus stale worker
+- notification policy consumer
+- fake notification worker
+
+Optional continuous baseline traffic:
+
+```bash
+bun run apps/simulator/src/index.ts
+```
+
 ## Core health states
 
 - `initializing`
@@ -69,4 +106,3 @@ See [the build handoff](docs/BUILD_HANDOFF.md) for event contracts, health seman
 - `stale`
 
 `stale` means the control plane cannot currently verify workload health. It must remain distinct from both `down` and initial UI loading.
-

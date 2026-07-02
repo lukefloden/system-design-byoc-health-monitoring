@@ -1,0 +1,31 @@
+{
+  "name": "fleet-health-control-plane",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "check": "tsc --noEmit",
+    "db:migrate": "bun run scripts/migrate.ts",
+    "dev": "bun run scripts/dev.ts",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "reset": "bun run scripts/reset-local.ts",
+    "scenario": "bun run scripts/scenario.ts",
+    "test": "bun test",
+    "topics:create": "bun run scripts/create-topics.ts"
+  },
+  "dependencies": {
+    "hono": "4.6.16",
+    "kafkajs": "2.2.4",
+    "pg": "8.13.1",
+    "zod": "3.24.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.11.10",
+    "bun-types": "1.3.14",
+    "typescript": "5.7.2"
+  }
+}
