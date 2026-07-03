@@ -20,6 +20,14 @@ for (const tenantId of ["tenant-a", "tenant-b", "noisy"]) {
 const gatewayUrl = process.env.GATEWAY_URL ?? "http://localhost:3001";
 const simulatorUrl = process.env.SIMULATOR_URL ?? "http://localhost:3002";
 const tenantKeys = parseTenantKeys(process.env.TENANT_API_KEYS ?? "tenant-a:dev-key-a,tenant-b:dev-key-b,noisy:dev-key-noisy");
+const seenDeliveries = new Set<string>();
+const jobCache = new Map<string, ReturnType<typeof notificationJobSchema.parse>>();
+for (const tenantId of ["tenant-a", "tenant-b", "noisy"]) {
+  try {
+    const deliveries = await listDeliveries(tenantId);
+    for (const delivery of deliveries) seenDeliveries.add(delivery.jobId);
+  } catch { /* tenant may not have data yet */ }
+}
 
 app.get("/healthz", (c) => c.json({ ok: true }));
 app.get("/readyz", (c) => c.json({ ok: true }));
@@ -39,7 +47,7 @@ app.get("/api/notifications", async (c) => {
 
 app.post("/api/internal/notification-dispatched", async (c) => {
   const dispatch = notificationDispatchedSchema.parse(await c.req.json());
-  publish(dispatch.tenantId, "notification-dispatched", dispatch);
+  publishDispatch(dispatch);
   return c.json({ ok: true });
 });
 
@@ -165,9 +173,15 @@ const notificationConsumer = await createConsumer(
   topics.notificationJobs,
   { fromBeginning: false },
 );
+
 await notificationConsumer.run({
   eachMessage: async (payload) => {
     const job = notificationJobSchema.parse(parseMessage(payload));
+    jobCache.set(job.jobId, job);
+    if (jobCache.size > 300) {
+      const oldest = jobCache.keys().next().value;
+      if (oldest) jobCache.delete(oldest);
+    }
     publish(job.tenantId, "notification-queued", {
       at: new Date().toISOString(),
       topic: topics.notificationJobs,
@@ -175,6 +189,35 @@ await notificationConsumer.run({
     });
   },
 });
+
+setInterval(async () => {
+  for (const tenantId of ["tenant-a", "tenant-b", "noisy"]) {
+    try {
+      const deliveries = await listDeliveries(tenantId);
+      for (const delivery of deliveries) {
+        if (seenDeliveries.has(delivery.jobId)) continue;
+        const cachedJob = jobCache.get(delivery.jobId);
+        const transition = cachedJob?.transition ?? delivery.transition;
+        if (!transition) continue;
+        publishDispatch({
+          jobId: delivery.jobId,
+          tenantId: delivery.tenantId,
+          cloudId: delivery.cloudId,
+          clusterId: delivery.clusterId,
+          workloadId: delivery.workloadId,
+          healthVersion: delivery.healthVersion,
+          transition,
+          reason: delivery.reason,
+          destination: delivery.destination,
+          createdAt: delivery.deliveredAt,
+          attempt: cachedJob?.attempt ?? delivery.attempt,
+          deliveredAt: delivery.deliveredAt,
+          status: delivery.status as "delivered" | "failed",
+        });
+      }
+    } catch { /* ignore transient db errors */ }
+  }
+}, 1_500);
 
 const port = Number(process.env.PORT ?? process.env.WEB_PORT ?? 3000);
 Bun.serve({ fetch: app.fetch, port });
@@ -199,6 +242,12 @@ function publish(tenantId: string, event: string, data: unknown) {
       subscribers.get(tenantId)?.delete(subscriber);
     }
   }
+}
+
+function publishDispatch(dispatch: ReturnType<typeof notificationDispatchedSchema.parse>) {
+  if (seenDeliveries.has(dispatch.jobId)) return;
+  seenDeliveries.add(dispatch.jobId);
+  publish(dispatch.tenantId, "notification-dispatched", dispatch);
 }
 
 function parseTenantKeys(raw: string) {
@@ -340,13 +389,12 @@ const dashboardHtml = String.raw`<!doctype html>
     .tag.arrow { color: #5f6b59; font-weight: 400; }
     .tag.healthy { color: var(--green); } .tag.degraded { color: var(--amber); } .tag.down { color: var(--red); } .tag.stale { color: var(--gray); } .tag.initializing { color: var(--violet); }
     .inspector { padding: 12px 14px; border-top: 1px solid var(--line); min-height: 92px; color: #dcebd4; }
-    .flow-rail { display: flex; align-items: stretch; gap: 0; padding: 10px 12px; border-bottom: 1px solid var(--line); background: #080b07; overflow-x: auto; }
-    .flow-step { flex: 1 1 0; min-width: 108px; border: 1px solid #2a3524; background: #0a0f08; color: #8a9a82; padding: 10px 12px; border-radius: 2px; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 4px; font: inherit; transition: border-color .15s ease, background .15s ease, color .15s ease; }
+    .flow-rail { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: #080b07; }
+    .flow-step { min-width: 0; border: 1px solid #2a3524; background: #0a0f08; color: #8a9a82; padding: 10px 12px; border-radius: 2px; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 4px; font: inherit; transition: border-color .15s ease, background .15s ease, color .15s ease; }
     .flow-step:hover:not(.active) { border-color: #44553a; color: #dcebd4; }
     .flow-step.active { border-color: var(--green); color: var(--green); background: rgb(99 255 143 / 8%); box-shadow: inset 0 0 18px rgb(99 255 143 / 6%); }
     .flow-step-num { font-size: 10px; letter-spacing: .14em; opacity: .75; text-transform: uppercase; }
     .flow-step-label { font-size: 11px; font-weight: 700; letter-spacing: .02em; line-height: 1.3; text-transform: lowercase; }
-    .flow-connector { display: flex; align-items: center; padding: 0 5px; color: #5f6b59; flex: 0 0 auto; font-size: 14px; }
     .log-context { padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 11px; color: #8a9a82; background: #080b07; line-height: 1.45; }
     .log-context strong { color: #b9c7b2; font-weight: 600; }
     .tag.queue-enqueue { color: var(--amber); }
@@ -419,9 +467,7 @@ const dashboardHtml = String.raw`<!doctype html>
           <div class="section-head"><span>live logs</span><span id="eventCount">0 changes</span></div>
           <div class="flow-rail" id="logModeControl" role="tablist" aria-label="Telemetry pipeline logs">
             <button class="flow-step" id="logModeRaw" type="button" role="tab" data-mode="raw"><span class="flow-step-num">step 1</span><span class="flow-step-label">raw metric updates</span></button>
-            <span class="flow-connector" aria-hidden="true">→</span>
             <button class="flow-step active" id="logModeHealth" type="button" role="tab" data-mode="health"><span class="flow-step-num">step 2</span><span class="flow-step-label">health state changes</span></button>
-            <span class="flow-connector" aria-hidden="true">→</span>
             <button class="flow-step" id="logModeJobs" type="button" role="tab" data-mode="jobs"><span class="flow-step-num">step 3</span><span class="flow-step-label">notification jobs</span></button>
           </div>
           <div class="log-context" id="logContext"></div>
@@ -442,7 +488,8 @@ const dashboardHtml = String.raw`<!doctype html>
     const changeEvents = [];
     const rawEvents = [];
     const queueEvents = [];
-    let dispatchCount = 0;
+    let sessionDispatches = 0;
+    let totalDispatches = 0;
     const seenDispatches = new Set();
     let simulationEnabled = false;
     let logMode = "health";
@@ -450,7 +497,7 @@ const dashboardHtml = String.raw`<!doctype html>
     const logContextCopy = {
       raw: "<strong>topic raw-health-observations</strong> · customer-cloud agent metrics ingested through the gateway before health evaluation",
       health: "<strong>topic workload-health</strong> · evaluator output after classifying replica, probe, and latency signals into fleet health states",
-      jobs: "<strong>topic notification-jobs</strong> · notification-policy enqueues durable jobs when a workload crosses a meaningful health transition",
+      jobs: "<strong>topic notification-jobs</strong> · policy enqueues jobs only for meaningful transitions (healthy→degraded, →down, →stale, recovery) with a 30s cooldown — expect far fewer jobs than health ticks",
     };
     let simulationBusy = false;
     let source;
@@ -494,7 +541,8 @@ const dashboardHtml = String.raw`<!doctype html>
       changeEvents.length = 0;
       rawEvents.length = 0;
       queueEvents.length = 0;
-      dispatchCount = 0;
+      sessionDispatches = 0;
+      totalDispatches = 0;
       seenDispatches.clear();
       jobsUnseen = 0;
       toastStack.innerHTML = "";
@@ -564,7 +612,7 @@ const dashboardHtml = String.raw`<!doctype html>
       try {
         const response = await fetch("/api/notifications?tenantId=" + tenant.value);
         const snapshot = await response.json();
-        dispatchCount = snapshot.deliveries.length;
+        totalDispatches = snapshot.deliveries.length;
         snapshot.deliveries.forEach((delivery) => seenDispatches.add(delivery.jobId));
         renderCenterStatus();
       } catch { /* ignore */ }
@@ -637,7 +685,7 @@ const dashboardHtml = String.raw`<!doctype html>
 
     function renderEventLog() {
       if (logMode === "jobs") {
-        eventCount.textContent = queueEvents.length + " jobs";
+        eventCount.textContent = queueEvents.length + " jobs · " + changeEvents.length + " health changes";
         eventLog.innerHTML = queueEvents.length
           ? queueEvents.map((event) => queueLineHtml(event)).join("")
           : "<div class=\"log-line\"><span class=\"log-time\">—</span><div class=\"log-main\"><div class=\"log-tags\"><span class=\"tag queue-enqueue\">idle</span></div><div class=\"log-detail muted\">Jobs appear here when notification-policy writes to notification-jobs.</div></div></div>";
@@ -662,13 +710,16 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     function renderCenterStatus() {
-      centerStatus.textContent = "listening · notification-worker · " + dispatchCount + " sent";
+      centerStatus.textContent = sessionDispatches > 0
+        ? "listening · " + sessionDispatches + " new toast" + (sessionDispatches === 1 ? "" : "s") + " · " + totalDispatches + " total"
+        : "listening · " + totalDispatches + " total · waiting for new dispatches";
     }
 
     function addCenterDispatch(dispatch) {
       if (seenDispatches.has(dispatch.jobId)) return;
       seenDispatches.add(dispatch.jobId);
-      dispatchCount += 1;
+      sessionDispatches += 1;
+      totalDispatches += 1;
       centerPanel.classList.add("live");
       setTimeout(() => centerPanel.classList.remove("live"), 1_200);
       renderCenterStatus();

@@ -82,6 +82,8 @@ export async function migrate() {
     );
 
     ALTER TABLE notification_deliveries ADD COLUMN IF NOT EXISTS cloud_id text NOT NULL DEFAULT 'aws';
+    ALTER TABLE notification_deliveries ADD COLUMN IF NOT EXISTS transition_from text;
+    ALTER TABLE notification_deliveries ADD COLUMN IF NOT EXISTS transition_to text;
   `);
 }
 
@@ -182,7 +184,7 @@ export async function listDeliveries(tenantId: string) {
   const result = await pool.query(
     `
       SELECT job_id, tenant_id, cloud_id, cluster_id, workload_id, health_version, destination_type,
-        destination_target, delivered_at, attempt, status, reason
+        destination_target, delivered_at, attempt, status, reason, transition_from, transition_to
       FROM notification_deliveries
       WHERE tenant_id = $1
       ORDER BY delivered_at DESC
@@ -203,6 +205,10 @@ export async function listDeliveries(tenantId: string) {
     attempt: row.attempt,
     status: row.status,
     reason: row.reason,
+    transition:
+      row.transition_from && row.transition_to
+        ? { from: row.transition_from, to: row.transition_to }
+        : undefined,
   }));
 }
 
@@ -211,8 +217,8 @@ export async function recordDelivery(job: NotificationJob, status: "delivered" |
     `
       INSERT INTO notification_deliveries (
         job_id, tenant_id, cloud_id, cluster_id, workload_id, health_version, destination_type,
-        destination_target, attempt, status, reason
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        destination_target, attempt, status, reason, transition_from, transition_to
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
       ON CONFLICT (job_id) DO NOTHING
     `,
     [
@@ -227,6 +233,8 @@ export async function recordDelivery(job: NotificationJob, status: "delivered" |
       job.attempt,
       status,
       job.reason,
+      job.transition.from,
+      job.transition.to,
     ],
   );
 }
