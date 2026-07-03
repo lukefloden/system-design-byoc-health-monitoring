@@ -389,10 +389,20 @@ const dashboardHtml = String.raw`<!doctype html>
     .seg-option.active { background: rgb(99 255 143 / 12%); color: var(--green); box-shadow: inset 0 0 18px rgb(99 255 143 / 10%); }
     .seg-option.active-warn { background: rgb(255 207 90 / 10%); color: var(--amber); box-shadow: inset 0 0 18px rgb(255 207 90 / 8%); }
     .seg-option:disabled { opacity: .45; cursor: not-allowed; }
-    .summary { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 8px; margin-bottom: 14px; }
-    .stat { padding: 12px; border-left: 3px solid var(--line); }
-    .stat strong { display: block; font-size: 34px; line-height: 1; margin-top: 4px; }
-    .stat.healthy { border-color: var(--green); } .stat.degraded { border-color: var(--amber); } .stat.down { border-color: var(--red); } .stat.stale { border-color: var(--gray); } .stat.initializing { border-color: var(--violet); }
+    .summary { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .stat { flex: 1 1 0; min-width: 84px; padding: 6px 10px; border: 1px solid #2a3524; border-left-width: 2px; border-left-color: #3a4634; border-radius: 2px; background: #0a0f08; color: #8a9a82; transition: border-color .3s ease, color .3s ease, background .3s ease, box-shadow .3s ease; }
+    .stat-label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .1em; }
+    .stat-value { display: block; font-size: 18px; line-height: 1; margin-top: 2px; color: #9aa892; font-weight: 700; transition: color .3s ease; }
+    .stat.flash.healthy { border-left-color: var(--green); color: #b9e8c8; background: rgb(99 255 143 / 7%); box-shadow: inset 0 0 16px rgb(99 255 143 / 8%); }
+    .stat.flash.healthy .stat-value { color: var(--green); }
+    .stat.flash.degraded { border-left-color: var(--amber); color: #e8d4a8; background: rgb(255 207 90 / 7%); box-shadow: inset 0 0 16px rgb(255 207 90 / 8%); }
+    .stat.flash.degraded .stat-value { color: var(--amber); }
+    .stat.flash.down { border-left-color: var(--red); color: #e8b0b0; background: rgb(255 77 77 / 8%); box-shadow: inset 0 0 16px rgb(255 77 77 / 10%); }
+    .stat.flash.down .stat-value { color: var(--red); }
+    .stat.flash.stale { border-left-color: var(--gray); color: #c1ccb9; background: rgb(116 128 111 / 10%); }
+    .stat.flash.stale .stat-value { color: #c1ccb9; }
+    .stat.flash.initializing { border-left-color: var(--violet); color: #d4c4f5; background: rgb(185 156 255 / 8%); box-shadow: inset 0 0 16px rgb(185 156 255 / 8%); }
+    .stat.flash.initializing .stat-value { color: var(--violet); }
     .workspace { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(360px, .75fr); gap: 14px; align-items: stretch; }
     .side-column { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
     .event-panel, .center-panel { display: flex; flex-direction: column; min-height: 0; }
@@ -553,6 +563,8 @@ const dashboardHtml = String.raw`<!doctype html>
     let snapshotRequest = 0;
     let matrixSignature = "";
     let hoveredWorkloadKey = "";
+    const lastSummaryCounts = Object.fromEntries(states.map((state) => [state, -1]));
+    const summaryFlashTimers = new Map();
 
     logModeRaw.addEventListener("click", () => setLogMode("raw"));
     logModeHealth.addEventListener("click", () => setLogMode("health"));
@@ -597,6 +609,11 @@ const dashboardHtml = String.raw`<!doctype html>
       snapshotRequest = 0;
       matrixSignature = "";
       hoveredWorkloadKey = "";
+      delete summary.dataset.ready;
+      summary.innerHTML = "";
+      for (const state of states) lastSummaryCounts[state] = -1;
+      for (const timer of summaryFlashTimers.values()) clearTimeout(timer);
+      summaryFlashTimers.clear();
       changeEvents.length = 0;
       rawEvents.length = 0;
       queueEvents.length = 0;
@@ -731,7 +748,7 @@ const dashboardHtml = String.raw`<!doctype html>
       const items = Array.from(byWorkload.values());
       const columns = Array.from(new Set(items.map((item) => item.cloudId + " / " + item.clusterId))).sort();
       const rows = Array.from(new Set(items.map((item) => item.workloadId))).sort();
-      summary.innerHTML = states.map((state) => "<div class=\"panel stat " + state + "\"><span class=\"muted\">" + state + "</span><strong>" + items.filter((item) => item.state === state).length + "</strong></div>").join("");
+      renderSummary(items);
       matrixMeta.textContent = items.length + " workloads / " + columns.length + " clusters";
       const nextSignature = columns.join("\n") + "\n" + rows.join("\n") + "\n" + items.map((item) => key(item) + ":" + item.state + ":" + item.version).sort().join("\n");
       if (nextSignature !== matrixSignature) {
@@ -750,6 +767,39 @@ const dashboardHtml = String.raw`<!doctype html>
         updateMatrixTelemetry(items);
       }
       if (hoveredWorkloadKey) inspect(byWorkload.get(hoveredWorkloadKey));
+    }
+
+    function ensureSummary() {
+      if (summary.dataset.ready === "1") return;
+      summary.innerHTML = states.map((state) => "<div class=\"stat " + state + "\" data-state=\"" + state + "\"><span class=\"stat-label\">" + state + "</span><strong class=\"stat-value\">0</strong></div>").join("");
+      summary.dataset.ready = "1";
+    }
+
+    function flashStat(state) {
+      const el = summary.querySelector('[data-state="' + state + '"]');
+      if (!el) return;
+      el.classList.add("flash");
+      const existing = summaryFlashTimers.get(state);
+      if (existing) clearTimeout(existing);
+      summaryFlashTimers.set(state, setTimeout(() => {
+        el.classList.remove("flash");
+        summaryFlashTimers.delete(state);
+      }, 1_600));
+    }
+
+    function renderSummary(items) {
+      ensureSummary();
+      for (const state of states) {
+        const count = items.filter((item) => item.state === state).length;
+        const el = summary.querySelector('[data-state="' + state + '"]');
+        if (!el) continue;
+        const valueEl = el.querySelector(".stat-value");
+        if (!valueEl) continue;
+        const previous = lastSummaryCounts[state];
+        if (previous !== -1 && previous !== count) flashStat(state);
+        valueEl.textContent = String(count);
+        lastSummaryCounts[state] = count;
+      }
     }
 
     function updateMatrixTelemetry(items) {
