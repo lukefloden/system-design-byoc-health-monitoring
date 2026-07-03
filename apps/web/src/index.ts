@@ -371,29 +371,17 @@ const dashboardHtml = String.raw`<!doctype html>
     .tag.arrow { color: #5f6b59; font-weight: 400; }
     .tag.healthy { color: var(--green); } .tag.degraded { color: var(--amber); } .tag.down { color: var(--red); } .tag.stale { color: var(--gray); } .tag.initializing { color: var(--violet); }
     .inspector { padding: 12px 14px; border-top: 1px solid var(--line); min-height: 92px; color: #dcebd4; }
-    .pipeline-panel { margin-bottom: 14px; }
-    .pipeline { display: grid; grid-template-columns: 1fr 28px 1fr 28px 1fr; gap: 0; align-items: stretch; padding: 14px; }
-    .pipeline-stage { border: 1px solid var(--line); background: #0a0f08; border-radius: 3px; padding: 12px 14px; position: relative; overflow: hidden; transition: border-color .2s ease, box-shadow .2s ease; }
-    .pipeline-stage.active { border-color: var(--green); box-shadow: 0 0 24px rgb(99 255 143 / 18%), inset 0 0 18px rgb(99 255 143 / 8%); }
-    .pipeline-stage.active-warn { border-color: var(--amber); box-shadow: 0 0 24px rgb(255 207 90 / 16%), inset 0 0 18px rgb(255 207 90 / 8%); }
-    .pipeline-stage.active-done { border-color: #7fd4ff; box-shadow: 0 0 24px rgb(127 212 255 / 16%), inset 0 0 18px rgb(127 212 255 / 8%); }
-    .stage-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 8px; }
-    .stage-name { text-transform: uppercase; letter-spacing: .12em; font-size: 11px; color: #b9c7b2; font-weight: 700; }
-    .stage-dot { width: 8px; height: 8px; border-radius: 50%; background: #3a4634; box-shadow: 0 0 0 2px rgb(58 70 52 / 40%); }
-    .stage-dot.live { background: var(--green); box-shadow: 0 0 10px rgb(99 255 143 / 55%); animation: pulse 1.2s infinite; }
-    .stage-service { font-size: 13px; color: #f6ffe9; margin-bottom: 4px; }
-    .stage-detail { font-size: 11px; color: #8a9a82; word-break: break-word; }
-    .stage-count { margin-top: 10px; font-size: 28px; line-height: 1; color: #f6ffe9; }
-    .stage-count span { font-size: 11px; color: #8a9a82; text-transform: uppercase; letter-spacing: .1em; margin-left: 6px; }
-    .pipeline-arrow { display: flex; align-items: center; justify-content: center; color: #5f6b59; font-size: 18px; }
-    .pipeline-log { border-top: 1px solid var(--line); max-height: 180px; overflow: auto; background: #050704; }
-    .pipeline-line { display: grid; grid-template-columns: 74px 88px minmax(0, 1fr); gap: 8px 12px; padding: 8px 12px; border-bottom: 1px solid rgb(99 255 143 / 8%); font-size: 12px; line-height: 1.35; }
-    .pipeline-line:hover { background: rgb(99 255 143 / 6%); }
-    .pipeline-stage-label { text-transform: uppercase; letter-spacing: .08em; font-weight: 800; }
-    .pipeline-stage-label.queued { color: var(--amber); }
-    .pipeline-stage-label.delivered { color: #7fd4ff; }
-    .pipeline-detail { color: #dcebd4; word-break: break-word; }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+    .notify-strip { display: none; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: #8a9a82; background: #080b07; }
+    .notify-strip.visible { display: flex; }
+    .pipe-chip { border: 1px solid #2a3524; border-radius: 2px; padding: 3px 7px; color: #b9c7b2; transition: border-color .2s ease, color .2s ease, box-shadow .2s ease; }
+    .pipe-chip strong { color: #f6ffe9; font-weight: 700; margin-left: 3px; }
+    .pipe-chip.flash-warn { border-color: var(--amber); color: var(--amber); box-shadow: 0 0 12px rgb(255 207 90 / 12%); }
+    .pipe-chip.flash-ok { border-color: var(--green); color: var(--green); box-shadow: 0 0 12px rgb(99 255 143 / 12%); }
+    .pipe-chip.flash-done { border-color: #7fd4ff; color: #7fd4ff; box-shadow: 0 0 12px rgb(127 212 255 / 12%); }
+    .pipe-arrow { color: #5f6b59; font-size: 11px; }
+    .tag.notify-queued { color: var(--amber); }
+    .tag.notify-delivered { color: #7fd4ff; }
+    .seg-option.has-unseen::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: var(--amber); vertical-align: middle; }
     @keyframes alarm { from { box-shadow: inset 0 0 18px rgb(255 77 77 / 14%); } to { box-shadow: inset 0 0 34px rgb(255 77 77 / 30%), 0 0 18px rgb(255 77 77 / 18%); } }
     @media (max-width: 980px) { header, .workspace { grid-template-columns: 1fr; } .summary { grid-template-columns: repeat(2, 1fr); } .log { height: 360px; min-height: 360px; } }
   </style>
@@ -436,36 +424,6 @@ const dashboardHtml = String.raw`<!doctype html>
 
     <section class="summary" id="summary"></section>
 
-    <section class="panel pipeline-panel">
-      <div class="section-head">
-        <span>notification pipeline</span>
-        <span id="pipelineMeta">policy → queue → worker</span>
-      </div>
-      <div class="pipeline">
-        <div class="pipeline-stage" id="stagePolicy">
-          <div class="stage-top"><span class="stage-name">policy</span><span class="stage-dot" id="dotPolicy"></span></div>
-          <div class="stage-service">notification-policy</div>
-          <div class="stage-detail">health transitions → jobs</div>
-          <div class="stage-count" id="policyCount">0<span>jobs created</span></div>
-        </div>
-        <div class="pipeline-arrow">→</div>
-        <div class="pipeline-stage" id="stageQueue">
-          <div class="stage-top"><span class="stage-name">queue</span><span class="stage-dot" id="dotQueue"></span></div>
-          <div class="stage-service">notification-jobs</div>
-          <div class="stage-detail">kafka topic (durable queue)</div>
-          <div class="stage-count" id="queueCount">0<span>jobs queued</span></div>
-        </div>
-        <div class="pipeline-arrow">→</div>
-        <div class="pipeline-stage" id="stageWorker">
-          <div class="stage-top"><span class="stage-name">worker</span><span class="stage-dot" id="dotWorker"></span></div>
-          <div class="stage-service">notification-worker</div>
-          <div class="stage-detail">fake sink → dashboard-log</div>
-          <div class="stage-count" id="workerCount">0<span>delivered</span></div>
-        </div>
-      </div>
-      <div class="pipeline-log" id="notificationLog"></div>
-    </section>
-
     <section class="workspace">
       <div class="panel">
         <div class="section-head"><span>service x cloud/cluster matrix</span><span id="matrixMeta">0 cells</span></div>
@@ -473,7 +431,8 @@ const dashboardHtml = String.raw`<!doctype html>
         <div class="inspector" id="inspector">Hover a cell for workload details.</div>
       </div>
       <div class="panel">
-        <div class="section-head"><span>event stream</span><div class="section-actions"><div class="seg-control" id="logModeControl" role="group" aria-label="Event stream view"><button class="seg-option active" id="logModeChanges" type="button">changes</button><button class="seg-option" id="logModeRaw" type="button">raw</button></div><span id="eventCount">0 changes</span></div></div>
+        <div class="section-head"><span>event stream</span><div class="section-actions"><div class="seg-control" id="logModeControl" role="group" aria-label="Event stream view"><button class="seg-option active" id="logModeChanges" type="button">changes</button><button class="seg-option" id="logModeRaw" type="button">raw</button><button class="seg-option" id="logModeNotify" type="button">notify</button></div><span id="eventCount">0 changes</span></div></div>
+        <div class="notify-strip" id="notifyStrip"><span class="pipe-chip" id="chipPolicy">policy <strong id="policyCount">0</strong></span><span class="pipe-arrow">→</span><span class="pipe-chip" id="chipQueue">queue <strong id="queueCount">0</strong></span><span class="pipe-arrow">→</span><span class="pipe-chip" id="chipWorker">worker <strong id="workerCount">0</strong></span></div>
         <div class="log" id="eventLog"></div>
       </div>
     </section>
@@ -489,19 +448,27 @@ const dashboardHtml = String.raw`<!doctype html>
     let queueJobs = 0;
     let workerDeliveries = 0;
     let simulationEnabled = false;
-    let showRawLog = false;
+    let logMode = "changes";
+    let notifyUnseen = 0;
     let simulationBusy = false;
     let source;
     let snapshotLoaded = false;
     let snapshotRequest = 0;
 
-    logModeChanges.addEventListener("click", () => setLogMode(false));
-    logModeRaw.addEventListener("click", () => setLogMode(true));
+    logModeChanges.addEventListener("click", () => setLogMode("changes"));
+    logModeRaw.addEventListener("click", () => setLogMode("raw"));
+    logModeNotify.addEventListener("click", () => setLogMode("notify"));
 
-    function setLogMode(raw) {
-      showRawLog = raw === true;
-      logModeChanges.classList.toggle("active", !showRawLog);
-      logModeRaw.classList.toggle("active", showRawLog);
+    function setLogMode(mode) {
+      logMode = mode;
+      if (mode === "notify") {
+        notifyUnseen = 0;
+        logModeNotify.classList.remove("has-unseen");
+      }
+      logModeChanges.classList.toggle("active", logMode === "changes");
+      logModeRaw.classList.toggle("active", logMode === "raw");
+      logModeNotify.classList.toggle("active", logMode === "notify");
+      notifyStrip.classList.toggle("visible", logMode === "notify");
       render();
     }
 
@@ -527,6 +494,8 @@ const dashboardHtml = String.raw`<!doctype html>
       notificationEvents.length = 0;
       policyJobs = 0;
       queueJobs = 0;
+      notifyUnseen = 0;
+      logModeNotify.classList.remove("has-unseen");
       connect();
       void loadSnapshot();
       void loadNotificationBaseline();
@@ -593,7 +562,7 @@ const dashboardHtml = String.raw`<!doctype html>
         const response = await fetch("/api/notifications?tenantId=" + tenant.value);
         const snapshot = await response.json();
         workerDeliveries = snapshot.deliveries.length;
-        renderPipeline();
+        renderNotifyStrip();
       } catch { /* ignore */ }
     }
 
@@ -624,13 +593,19 @@ const dashboardHtml = String.raw`<!doctype html>
       source.addEventListener("notification", (message) => {
         const event = JSON.parse(message.data);
         addNotificationEvent(event);
-        renderPipeline();
+        if (logMode !== "notify") {
+          notifyUnseen += 1;
+          logModeNotify.classList.add("has-unseen");
+        }
+        renderNotifyStrip();
+        if (logMode === "notify") renderEventLog();
       });
     }
 
     function render() {
       renderFleet();
-      renderPipeline();
+      renderNotifyStrip();
+      renderEventLog();
     }
 
     function renderFleet() {
@@ -650,8 +625,18 @@ const dashboardHtml = String.raw`<!doctype html>
       }
       matrix.innerHTML = html || "<div class=\"cell corner\">waiting for telemetry</div>";
       matrix.querySelectorAll("[data-key]").forEach((cell) => cell.addEventListener("mouseenter", () => inspect(byWorkload.get(cell.dataset.key))));
-      const visibleEvents = showRawLog ? rawEvents : changeEvents;
-      eventCount.textContent = visibleEvents.length + (showRawLog ? " events" : " changes");
+    }
+
+    function renderEventLog() {
+      if (logMode === "notify") {
+        eventCount.textContent = notificationEvents.length + " notifications";
+        eventLog.innerHTML = notificationEvents.length
+          ? notificationEvents.map((event) => notificationLineHtml(event)).join("")
+          : "<div class=\"log-line\"><span class=\"log-time\">—</span><div class=\"log-main\"><div class=\"log-tags\"><span class=\"tag notify-queued\">idle</span></div><div class=\"log-detail muted\">Trigger degraded, down, or recovery to see policy → queue → worker.</div></div></div>";
+        return;
+      }
+      const visibleEvents = logMode === "raw" ? rawEvents : changeEvents;
+      eventCount.textContent = visibleEvents.length + (logMode === "raw" ? " events" : " changes");
       eventLog.innerHTML = visibleEvents.map((event) => {
         const tag = event.fromState && event.fromState !== event.state
           ? "<div class=\"log-tags\"><span class=\"tag from\">" + event.fromState + "</span><span class=\"tag arrow\">→</span><span class=\"tag " + event.state + "\">" + event.state + "</span></div>"
@@ -660,32 +645,34 @@ const dashboardHtml = String.raw`<!doctype html>
       }).join("");
     }
 
-    function renderPipeline() {
+    function notificationLineHtml(event) {
+      const transition = event.transition
+        ? "<span class=\"tag from\">" + event.transition.from + "</span><span class=\"tag arrow\">→</span><span class=\"tag " + event.transition.to + "\">" + event.transition.to + "</span>"
+        : "";
+      const stageTag = "<span class=\"tag notify-" + event.stage + "\">" + event.stage + "</span>";
+      const tags = transition ? "<div class=\"log-tags\">" + stageTag + transition + "</div>" : "<div class=\"log-tags\">" + stageTag + "</div>";
+      const detail = event.stage === "queued"
+        ? event.cloudId + "/" + event.clusterId + "/" + event.workloadId + " — enqueued to " + (event.destination?.target ?? "dashboard-log")
+        : event.cloudId + "/" + event.clusterId + "/" + event.workloadId + " — " + (event.status ?? "delivered");
+      return "<div class=\"log-line\"><span class=\"log-time\">" + new Date(event.at).toLocaleTimeString() + "</span><div class=\"log-main\">" + tags + "<div class=\"log-detail\">" + detail + "</div></div></div>";
+    }
+
+    function renderNotifyStrip() {
       policyCount.textContent = policyJobs + "";
       queueCount.textContent = queueJobs + "";
       workerCount.textContent = workerDeliveries + "";
-      pipelineMeta.textContent = notificationEvents.length ? notificationEvents.length + " pipeline events" : "policy → queue → worker";
-      notificationLog.innerHTML = notificationEvents.map((event) => {
-        const transition = event.transition
-          ? "<span class=\"tag from\">" + event.transition.from + "</span><span class=\"tag arrow\">→</span><span class=\"tag " + event.transition.to + "\">" + event.transition.to + "</span> "
-          : "";
-        const detail = event.stage === "queued"
-          ? transition + event.cloudId + "/" + event.clusterId + "/" + event.workloadId + " — job " + shortId(event.jobId) + " enqueued to " + event.destination.target
-          : event.cloudId + "/" + event.clusterId + "/" + event.workloadId + " — " + event.status + " via " + event.destination.target + " (" + shortId(event.jobId) + ")";
-        return "<div class=\"pipeline-line\"><span class=\"log-time\">" + new Date(event.at).toLocaleTimeString() + "</span><span class=\"pipeline-stage-label " + event.stage + "\">" + event.stage + "</span><div class=\"pipeline-detail\">" + detail + "</div></div>";
-      }).join("") || "<div class=\"pipeline-line\"><span class=\"log-time\">—</span><span class=\"pipeline-stage-label\">idle</span><div class=\"pipeline-detail muted\">Trigger a degraded/down/recovery scenario to watch jobs flow through policy → queue → worker.</div></div>";
     }
 
     function addNotificationEvent(event) {
       if (event.stage === "queued") {
         policyJobs += 1;
         queueJobs += 1;
-        pulseStage(stagePolicy, "active-warn");
-        pulseStage(stageQueue, "active");
+        flashChip(chipPolicy, "flash-warn");
+        flashChip(chipQueue, "flash-ok");
       }
       if (event.stage === "delivered") {
         workerDeliveries += 1;
-        pulseStage(stageWorker, "active-done");
+        flashChip(chipWorker, "flash-done");
       }
       notificationEvents.unshift({
         at: event.at ?? new Date().toISOString(),
@@ -701,20 +688,10 @@ const dashboardHtml = String.raw`<!doctype html>
       if (notificationEvents.length > 80) notificationEvents.pop();
     }
 
-    function pulseStage(element, className) {
-      element.classList.remove("active", "active-warn", "active-done");
+    function flashChip(element, className) {
+      element.classList.remove("flash-warn", "flash-ok", "flash-done");
       element.classList.add(className);
-      const dot = element.querySelector(".stage-dot");
-      if (dot) {
-        dot.classList.add("live");
-        setTimeout(() => dot.classList.remove("live"), 2_400);
-      }
-      setTimeout(() => element.classList.remove(className), 2_400);
-    }
-
-    function shortId(jobId) {
-      const parts = String(jobId).split(":");
-      return parts.length > 2 ? parts[parts.length - 2] + ":" + parts[parts.length - 1] : jobId;
+      setTimeout(() => element.classList.remove(className), 1_800);
     }
 
     function cellHtml(item) {
