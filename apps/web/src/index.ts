@@ -398,8 +398,9 @@ const dashboardHtml = String.raw`<!doctype html>
     .event-panel, .center-panel { display: flex; flex-direction: column; min-height: 0; }
     .event-panel { flex: 1 1 auto; }
     .center-panel { flex: 0 0 auto; }
-    .section-head { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: .12em; font-size: 12px; color: #b9c7b2; }
+    .section-head { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: .12em; font-size: 12px; color: #b9c7b2; min-height: 42px; align-items: center; }
     .section-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+    #eventCount { white-space: nowrap; font-size: 11px; flex-shrink: 0; letter-spacing: .06em; }
     .log { flex: 1 1 auto; height: calc(100vh - 390px); min-height: 300px; overflow: auto; padding: 10px 0; background: #050704; }
     .log-line { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 4px 12px; padding: 8px 12px; border-bottom: 1px solid rgb(99 255 143 / 8%); font-size: 12px; line-height: 1.35; }
     .log-time { color: #8a9a82; white-space: nowrap; }
@@ -519,8 +520,8 @@ const dashboardHtml = String.raw`<!doctype html>
           <div class="log" id="eventLog"></div>
         </div>
         <div class="panel center-panel" id="centerPanel">
-          <div class="section-head"><span>notification center</span><span class="center-status" id="centerStatus">listening · notification-worker</span></div>
-          <div class="center-hint">toasts fade · session feed below keeps every worker delivery this visit</div>
+          <div class="section-head"><span>notification center</span><span class="center-status" id="centerStatus">listening</span></div>
+          <div class="center-hint">Toasts fade. Session feed lists every delivery this visit.</div>
           <div class="center-feed" id="centerFeed"></div>
         </div>
       </div>
@@ -564,8 +565,15 @@ const dashboardHtml = String.raw`<!doctype html>
       logModeRaw.classList.toggle("active", logMode === "raw");
       logModeHealth.classList.toggle("active", logMode === "health");
       logModeJobs.classList.toggle("active", logMode === "jobs");
-      logContext.innerHTML = logContextCopy[logMode];
       render();
+    }
+
+    function renderLogContext() {
+      if (logMode === "jobs") {
+        logContext.innerHTML = logContextCopy.jobs + " <span class=\"muted\">(" + queueEvents.length + " enqueued, " + sessionDispatches + " delivered)</span>";
+        return;
+      }
+      logContext.innerHTML = logContextCopy[logMode];
     }
 
     simulationStart.addEventListener("click", () => void setSimulation(true));
@@ -709,6 +717,7 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     function render() {
+      renderLogContext();
       renderFleet();
       renderEventLog();
       renderCenterStatus();
@@ -735,7 +744,7 @@ const dashboardHtml = String.raw`<!doctype html>
 
     function renderEventLog() {
       if (logMode === "jobs") {
-        eventCount.textContent = queueEvents.length + " enqueued · " + sessionDispatches + " delivered · " + changeEvents.length + " health changes";
+        eventCount.textContent = queueEvents.length + " jobs";
         eventLog.innerHTML = queueEvents.map((event) => queueLineHtml(event)).join("");
         return;
       }
@@ -758,7 +767,7 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     function renderCenterStatus() {
-      centerStatus.textContent = totalDispatches + " all-time · " + sessionDispatches + " this session";
+      centerStatus.textContent = totalDispatches + " total, " + sessionDispatches + " this session";
     }
 
     function renderCenterFeed() {
