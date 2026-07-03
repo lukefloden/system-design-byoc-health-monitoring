@@ -48,12 +48,17 @@ export async function createProducer(clientId: string): Promise<Producer> {
   return producer;
 }
 
-export async function createConsumer(clientId: string, groupId: string, topic: string): Promise<Consumer> {
+export async function createConsumer(
+  clientId: string,
+  groupId: string,
+  topic: string,
+  options: { fromBeginning?: boolean } = {},
+): Promise<Consumer> {
   const kafka = getKafka(clientId);
   await ensureTopics(kafka);
   const consumer = kafka.consumer({ groupId, allowAutoTopicCreation: false });
   await consumer.connect();
-  await consumer.subscribe({ topic, fromBeginning: true });
+  await consumer.subscribe({ topic, fromBeginning: options.fromBeginning ?? true });
   consumer.on(consumer.events.GROUP_JOIN, (event) => {
     console.log(`${clientId} joined group`, JSON.stringify(event.payload.memberAssignment));
   });

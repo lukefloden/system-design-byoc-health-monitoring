@@ -1,5 +1,8 @@
 import { workloadKey, type RawHealthObservation } from "@byoc/contracts";
+import { listFleet, migrate } from "@byoc/database";
 import { Hono } from "hono";
+
+await migrate();
 
 const gatewayUrl = process.env.GATEWAY_URL ?? "http://localhost:3001";
 const tenantKeys = parseTenantKeys(process.env.TENANT_API_KEYS ?? "tenant-a:dev-key-a,tenant-b:dev-key-b,noisy:dev-key-noisy");
@@ -8,7 +11,7 @@ const cloudIds = (process.env.SIM_CLOUDS ?? "aws,gcp,azure").split(",").map((clo
 const clusterCount = Number(process.env.SIM_CLUSTERS ?? 2);
 const intervalMs = Number(process.env.SIM_HEARTBEAT_MS ?? 2_000);
 const sequencesPath = new URL("../sequences.json", import.meta.url);
-const sequences = new Map<string, number>(Object.entries(await Bun.file(sequencesPath).json().catch(() => ({}))));
+const sequences = await loadSequences();
 const startedAt = Date.now();
 let enabled = process.env.SIMULATOR_ENABLED === "true";
 const workloadProfiles = ["api", "checkout", "billing", "worker", "search"] as const;
@@ -28,6 +31,7 @@ const simulatorPort = Number(process.env.SIMULATOR_PORT ?? 3002);
 Bun.serve({ fetch: app.fetch, port: simulatorPort });
 
 console.log(`customer-cloud agent simulator watching ${tenantCount * cloudIds.length * clusterCount * workloadProfiles.length} workloads every ${intervalMs}ms`);
+console.log(`simulator seeded ${sequences.size} workload sequence counters from disk and database`);
 console.log(`simulator control listening on http://localhost:${simulatorPort}; enabled=${enabled}`);
 setInterval(() => {
   if (enabled) void sendHeartbeatBatch().catch((error) => console.error("simulator heartbeat failed", error));
@@ -144,4 +148,21 @@ function simulatorStatus() {
     clusterCount,
     tenantCount,
   };
+}
+
+async function loadSequences() {
+  const sequences = new Map<string, number>(Object.entries(await Bun.file(sequencesPath).json().catch(() => ({}))));
+  const tenantIds = Array.from({ length: tenantCount }, (_, index) => (index === 0 ? "tenant-a" : "tenant-b"));
+  for (const tenantId of tenantIds) {
+    try {
+      const workloads = await listFleet(tenantId);
+      for (const workload of workloads) {
+        const key = workloadKey(workload);
+        sequences.set(key, Math.max(sequences.get(key) ?? 0, workload.sequence));
+      }
+    } catch (error) {
+      console.warn(`simulator could not seed sequences for ${tenantId}`, error instanceof Error ? error.message : error);
+    }
+  }
+  return sequences;
 }

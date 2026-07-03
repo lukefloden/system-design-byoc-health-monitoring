@@ -98,7 +98,7 @@ export default defineRailway(() => {
 
   const simulator = service("simulator", {
     source: github("your-org/fleet-health-control-plane", { branch: "main" }),
-    build: { watchPatterns: ["apps/simulator/**", "packages/contracts/**", ...rootFiles] },
+    build: { watchPatterns: ["apps/simulator/**", "packages/contracts/**", "packages/database/**", ...rootFiles] },
     start: "bun run apps/simulator/src/index.ts",
     env: {
       ...commonEnv,
