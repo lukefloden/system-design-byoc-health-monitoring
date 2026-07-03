@@ -81,7 +81,8 @@ await page.addInitScript(() => {
 await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
 
 await page.evaluate(() => {
-  events.length = 0;
+  changeEvents.length = 0;
+  rawEvents.length = 0;
 
   const heartbeat = (workloadId, state, reason, version) =>
     addEvent({
@@ -146,7 +147,10 @@ const panel = page.locator(".workspace .panel").last();
 const changesPath = join(outDir, "event-stream-changes.png");
 await panel.screenshot({ path: changesPath });
 
-await page.locator("#logModeToggle").click();
+const simulationPath = join(outDir, "simulation-toggle.png");
+await page.locator("#simulationCta").screenshot({ path: simulationPath });
+
+await page.locator("#logModeRaw").click();
 await page.waitForTimeout(150);
 
 const rawPath = join(outDir, "event-stream-raw.png");
@@ -157,4 +161,4 @@ const rawCount = await page.locator(".log-line").count();
 await browser.close();
 server.close();
 
-console.log(JSON.stringify({ changesPath, rawPath, rawCount }));
+console.log(JSON.stringify({ changesPath, rawPath, simulationPath, rawCount }));
