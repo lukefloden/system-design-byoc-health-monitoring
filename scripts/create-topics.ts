@@ -1,4 +1,5 @@
-import { getKafka, topics } from "@byoc/kafka";
+import { ConfigResourceTypes } from "kafkajs";
+import { getKafka, topicConfigEntries, topics } from "@byoc/kafka";
 
 const kafka = getKafka("topic-setup");
 const admin = kafka.admin();
@@ -12,9 +13,18 @@ const missing = topicNames.filter((topic) => !existing.includes(topic));
 if (missing.length > 0) {
   await admin.createTopics({
     waitForLeaders: true,
-    topics: missing.map((topic) => ({ topic, numPartitions: partitionCount, replicationFactor: 1 })),
+    topics: missing.map((topic) => ({ topic, numPartitions: partitionCount, replicationFactor: 1, configEntries: topicConfigEntries })),
   });
 }
 
-console.log(`topics ready: ${topicNames.join(", ")} (${partitionCount} partitions for new topics)`);
+await admin.alterConfigs({
+  validateOnly: false,
+  resources: topicNames.map((topic) => ({
+    type: ConfigResourceTypes.TOPIC,
+    name: topic,
+    configEntries: topicConfigEntries,
+  })),
+});
+
+console.log(`topics ready: ${topicNames.join(", ")} (${partitionCount} partitions for new topics, retention configured)`);
 await admin.disconnect();
