@@ -596,7 +596,7 @@ const dashboardHtml = String.raw`<!doctype html>
       toastStack.innerHTML = "";
       logModeJobs.classList.remove("has-unseen");
       connect();
-      void loadSnapshot();
+      void loadSnapshot({ log: true });
       void loadDispatchCount();
     });
 
@@ -645,14 +645,16 @@ const dashboardHtml = String.raw`<!doctype html>
       simulationControl.title = unavailable ? "Check SIMULATOR_URL env on web service. Error: " + (status.error || "connection refused") : simulationEnabled ? "Simulation is running" : "Simulation is stopped";
     }
 
-    async function loadSnapshot() {
+    async function loadSnapshot(options = {}) {
       const requestId = ++snapshotRequest;
       const response = await fetch("/api/fleet?tenantId=" + tenant.value);
       const snapshot = await response.json();
       if (requestId !== snapshotRequest) return;
       byWorkload.clear();
       snapshot.workloads.forEach((item) => byWorkload.set(key(item), item));
-      addEvent({ state: "initializing", workloadId: "snapshot", reason: "loaded " + snapshot.workloads.length + " workloads for " + tenant.value, cloudId: "control", clusterId: "fleet", version: 0, lastSeenAt: snapshot.serverTime, control: true });
+      if (options.log === true) {
+        addEvent({ state: "initializing", workloadId: "snapshot", reason: "loaded " + snapshot.workloads.length + " workloads for " + tenant.value, cloudId: "control", clusterId: "fleet", version: 0, lastSeenAt: snapshot.serverTime, control: true });
+      }
       render();
     }
 
@@ -734,9 +736,7 @@ const dashboardHtml = String.raw`<!doctype html>
     function renderEventLog() {
       if (logMode === "jobs") {
         eventCount.textContent = queueEvents.length + " enqueued · " + sessionDispatches + " delivered · " + changeEvents.length + " health changes";
-        eventLog.innerHTML = queueEvents.length
-          ? queueEvents.map((event) => queueLineHtml(event)).join("")
-          : "<div class=\"log-line\"><span class=\"log-time\">—</span><div class=\"log-main\"><div class=\"log-tags\"><span class=\"tag queue-enqueue\">idle</span></div><div class=\"log-detail muted\">Jobs appear here when notification-policy writes to notification-jobs.</div></div></div>";
+        eventLog.innerHTML = queueEvents.map((event) => queueLineHtml(event)).join("");
         return;
       }
       const visibleEvents = logMode === "raw" ? rawEvents : changeEvents;
@@ -873,7 +873,7 @@ const dashboardHtml = String.raw`<!doctype html>
     setInterval(renderFleet, 1000);
     setInterval(loadSimulationStatus, 10_000);
     setLogMode("health");
-    connect(); loadSnapshot(); loadSimulationStatus(); loadDispatchCount();
+    connect(); loadSnapshot({ log: true }); loadSimulationStatus(); loadDispatchCount();
   </script>
 </body>
 </html>`;
