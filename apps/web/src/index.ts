@@ -551,6 +551,8 @@ const dashboardHtml = String.raw`<!doctype html>
     let source;
     let snapshotLoaded = false;
     let snapshotRequest = 0;
+    let matrixSignature = "";
+    let hoveredWorkloadKey = "";
 
     logModeRaw.addEventListener("click", () => setLogMode("raw"));
     logModeHealth.addEventListener("click", () => setLogMode("health"));
@@ -593,6 +595,8 @@ const dashboardHtml = String.raw`<!doctype html>
 
     tenant.addEventListener("change", () => {
       snapshotRequest = 0;
+      matrixSignature = "";
+      hoveredWorkloadKey = "";
       changeEvents.length = 0;
       rawEvents.length = 0;
       queueEvents.length = 0;
@@ -729,17 +733,46 @@ const dashboardHtml = String.raw`<!doctype html>
       const rows = Array.from(new Set(items.map((item) => item.workloadId))).sort();
       summary.innerHTML = states.map((state) => "<div class=\"panel stat " + state + "\"><span class=\"muted\">" + state + "</span><strong>" + items.filter((item) => item.state === state).length + "</strong></div>").join("");
       matrixMeta.textContent = items.length + " workloads / " + columns.length + " clusters";
-      matrix.style.gridTemplateColumns = "170px repeat(" + Math.max(columns.length, 1) + ", minmax(138px, 1fr))";
-      let html = "<div class=\"cell corner\">workload</div>" + columns.map((column) => "<div class=\"cell col-head\">" + column + "</div>").join("");
-      for (const row of rows) {
-        html += "<div class=\"cell row-head\">" + row + "</div>";
-        for (const column of columns) {
-          const item = items.find((candidate) => candidate.workloadId === row && candidate.cloudId + " / " + candidate.clusterId === column);
-          html += item ? cellHtml(item) : "<div class=\"cell empty\"></div>";
+      const nextSignature = columns.join("\n") + "\n" + rows.join("\n") + "\n" + items.map((item) => key(item) + ":" + item.state + ":" + item.version).sort().join("\n");
+      if (nextSignature !== matrixSignature) {
+        matrixSignature = nextSignature;
+        matrix.style.gridTemplateColumns = "170px repeat(" + Math.max(columns.length, 1) + ", minmax(138px, 1fr))";
+        let html = "<div class=\"cell corner\">workload</div>" + columns.map((column) => "<div class=\"cell col-head\">" + column + "</div>").join("");
+        for (const row of rows) {
+          html += "<div class=\"cell row-head\">" + row + "</div>";
+          for (const column of columns) {
+            const item = items.find((candidate) => candidate.workloadId === row && candidate.cloudId + " / " + candidate.clusterId === column);
+            html += item ? cellHtml(item) : "<div class=\"cell empty\"></div>";
+          }
         }
+        matrix.innerHTML = html || "<div class=\"cell corner\">waiting for telemetry</div>";
+      } else {
+        updateMatrixTelemetry(items);
       }
-      matrix.innerHTML = html || "<div class=\"cell corner\">waiting for telemetry</div>";
-      matrix.querySelectorAll("[data-key]").forEach((cell) => cell.addEventListener("mouseenter", () => inspect(byWorkload.get(cell.dataset.key))));
+      if (hoveredWorkloadKey) inspect(byWorkload.get(hoveredWorkloadKey));
+    }
+
+    function updateMatrixTelemetry(items) {
+      for (const item of items) {
+        const cell = matrix.querySelector('[data-key="' + key(item) + '"]');
+        if (!cell) continue;
+        const label = cell.querySelector("small");
+        if (label) label.textContent = telemetryLabel(item);
+      }
+    }
+
+    function bindMatrixEvents() {
+      matrix.addEventListener("mouseover", (event) => {
+        const cell = event.target.closest("[data-key]");
+        if (!cell) return;
+        hoveredWorkloadKey = cell.dataset.key;
+        inspect(byWorkload.get(hoveredWorkloadKey));
+      });
+      matrix.addEventListener("mouseleave", (event) => {
+        const next = event.relatedTarget;
+        if (next && matrix.contains(next) && next.closest("[data-key]")) return;
+        hoveredWorkloadKey = "";
+      });
     }
 
     function renderEventLog() {
@@ -879,8 +912,9 @@ const dashboardHtml = String.raw`<!doctype html>
       if (ageMs <= staleThresholdMs) return "live";
       return Math.max(0, Math.round(ageMs / 1000)) + "s ago";
     }
-    setInterval(renderFleet, 1000);
+    setInterval(() => renderFleet(), 1000);
     setInterval(loadSimulationStatus, 10_000);
+    bindMatrixEvents();
     setLogMode("health");
     connect(); loadSnapshot({ log: true }); loadSimulationStatus(); loadDispatchCount();
   </script>
