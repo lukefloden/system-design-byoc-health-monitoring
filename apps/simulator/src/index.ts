@@ -1,4 +1,5 @@
 import { workloadKey, type RawHealthObservation } from "@byoc/contracts";
+import { Hono } from "hono";
 
 const gatewayUrl = process.env.GATEWAY_URL ?? "http://localhost:3001";
 const tenantKeys = parseTenantKeys(process.env.TENANT_API_KEYS ?? "tenant-a:dev-key-a,tenant-b:dev-key-b,noisy:dev-key-noisy");
@@ -9,12 +10,28 @@ const intervalMs = Number(process.env.SIM_HEARTBEAT_MS ?? 2_000);
 const sequencesPath = new URL("../sequences.json", import.meta.url);
 const sequences = new Map<string, number>(Object.entries(await Bun.file(sequencesPath).json().catch(() => ({}))));
 const startedAt = Date.now();
+let enabled = process.env.SIMULATOR_ENABLED === "true";
 const workloadProfiles = ["api", "checkout", "billing", "worker", "search"] as const;
 type WorkloadProfile = (typeof workloadProfiles)[number];
 
-console.log(`customer-cloud agent simulator sending ${tenantCount * cloudIds.length * clusterCount * workloadProfiles.length} watched workloads every ${intervalMs}ms`);
-setInterval(() => void sendHeartbeatBatch().catch((error) => console.error("simulator heartbeat failed", error)), intervalMs);
-void sendHeartbeatBatch().catch((error) => console.error("simulator waiting for gateway", error));
+const app = new Hono();
+app.get("/healthz", (c) => c.json({ ok: true }));
+app.get("/control", (c) => c.json(simulatorStatus()));
+app.post("/control", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { enabled?: boolean };
+  enabled = body.enabled === true;
+  if (enabled) void sendHeartbeatBatch().catch((error) => console.error("simulator heartbeat failed", error));
+  return c.json(simulatorStatus());
+});
+
+const simulatorPort = Number(process.env.SIMULATOR_PORT ?? 3002);
+Bun.serve({ fetch: app.fetch, port: simulatorPort });
+
+console.log(`customer-cloud agent simulator watching ${tenantCount * cloudIds.length * clusterCount * workloadProfiles.length} workloads every ${intervalMs}ms`);
+console.log(`simulator control listening on http://localhost:${simulatorPort}; enabled=${enabled}`);
+setInterval(() => {
+  if (enabled) void sendHeartbeatBatch().catch((error) => console.error("simulator heartbeat failed", error));
+}, intervalMs);
 
 async function sendHeartbeatBatch() {
   const observations: RawHealthObservation[] = [];
@@ -116,4 +133,15 @@ function parseTenantKeys(raw: string) {
         return [tenantId, key] as const;
       }),
   );
+}
+
+function simulatorStatus() {
+  return {
+    enabled,
+    watchedWorkloads: tenantCount * cloudIds.length * clusterCount * workloadProfiles.length,
+    heartbeatMs: intervalMs,
+    cloudIds,
+    clusterCount,
+    tenantCount,
+  };
 }

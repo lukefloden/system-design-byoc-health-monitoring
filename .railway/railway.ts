@@ -59,6 +59,7 @@ export default defineRailway(() => {
       ...commonEnv,
       PORT: "3000",
       GATEWAY_URL: "http://gateway.railway.internal:3001",
+      SIMULATOR_URL: "http://simulator.railway.internal:3002",
       REALTIME_GROUP_ID: "web-realtime",
     },
   });
@@ -102,6 +103,8 @@ export default defineRailway(() => {
     env: {
       ...commonEnv,
       GATEWAY_URL: "http://gateway.railway.internal:3001",
+      SIMULATOR_ENABLED: "false",
+      SIMULATOR_PORT: "3002",
       SIM_CLOUDS: "aws,gcp,azure",
       SIM_CLUSTERS: "2",
       SIM_HEARTBEAT_MS: "2000",

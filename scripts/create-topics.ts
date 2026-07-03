@@ -5,7 +5,7 @@ const kafka = getKafka("topic-setup");
 const admin = kafka.admin();
 await admin.connect();
 
-const partitionCount = Number(process.env.KAFKA_PARTITIONS ?? 12);
+const partitionCount = Number(process.env.KAFKA_PARTITIONS ?? 3);
 const existing = await admin.listTopics();
 const topicNames = [topics.raw, topics.health, topics.notificationJobs];
 const missing = topicNames.filter((topic) => !existing.includes(topic));

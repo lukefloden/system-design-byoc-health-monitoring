@@ -8,10 +8,10 @@ export const topics = {
 
 export const topicConfigEntries = [
   { name: "cleanup.policy", value: "delete" },
-  { name: "retention.ms", value: process.env.KAFKA_RETENTION_MS ?? "21600000" },
-  { name: "retention.bytes", value: process.env.KAFKA_RETENTION_BYTES ?? "33554432" },
+  { name: "retention.ms", value: process.env.KAFKA_RETENTION_MS ?? "7200000" },
+  { name: "retention.bytes", value: process.env.KAFKA_RETENTION_BYTES ?? "8388608" },
   { name: "segment.ms", value: process.env.KAFKA_SEGMENT_MS ?? "300000" },
-  { name: "segment.bytes", value: process.env.KAFKA_SEGMENT_BYTES ?? "16777216" },
+  { name: "segment.bytes", value: process.env.KAFKA_SEGMENT_BYTES ?? "4194304" },
 ];
 
 export function getKafka(clientId: string) {
@@ -25,14 +25,15 @@ export function getKafka(clientId: string) {
 
   if (process.env.KAFKA_SASL_MECHANISM && process.env.KAFKA_USERNAME && process.env.KAFKA_PASSWORD) {
     config.ssl = true;
-    if (process.env.KAFKA_SASL_MECHANISM === "plain") {
+    const mechanism = process.env.KAFKA_SASL_MECHANISM;
+    if (mechanism === "plain") {
       config.sasl = { mechanism: "plain", username: process.env.KAFKA_USERNAME, password: process.env.KAFKA_PASSWORD };
-    } else if (process.env.KAFKA_SASL_MECHANISM === "scram-sha-256") {
+    } else if (mechanism === "scram-sha-256") {
       config.sasl = { mechanism: "scram-sha-256", username: process.env.KAFKA_USERNAME, password: process.env.KAFKA_PASSWORD };
-    } else if (process.env.KAFKA_SASL_MECHANISM === "scram-sha-512") {
+    } else if (mechanism === "scram-sha-512") {
       config.sasl = { mechanism: "scram-sha-512", username: process.env.KAFKA_USERNAME, password: process.env.KAFKA_PASSWORD };
     } else {
-      throw new Error(`Unsupported KAFKA_SASL_MECHANISM: ${process.env.KAFKA_SASL_MECHANISM}`);
+      throw new Error(`Unsupported KAFKA_SASL_MECHANISM: ${mechanism}`);
     }
   }
 
@@ -61,7 +62,7 @@ export async function createConsumer(clientId: string, groupId: string, topic: s
 
 async function ensureTopics(kafka: Kafka) {
   const admin = kafka.admin();
-  const partitionCount = Number(process.env.KAFKA_PARTITIONS ?? 12);
+  const partitionCount = Number(process.env.KAFKA_PARTITIONS ?? 3);
   await admin.connect();
   try {
     const existing = await admin.listTopics();
