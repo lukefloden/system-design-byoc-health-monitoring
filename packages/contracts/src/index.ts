@@ -77,6 +77,12 @@ export const notificationJobSchema = z.object({
 });
 export type NotificationJob = z.infer<typeof notificationJobSchema>;
 
+export const notificationDispatchedSchema = notificationJobSchema.extend({
+  deliveredAt: isoDate,
+  status: z.enum(["delivered", "failed"]),
+});
+export type NotificationDispatched = z.infer<typeof notificationDispatchedSchema>;
+
 export type HealthThresholds = {
   degradedErrorRate: number;
   downErrorRate: number;

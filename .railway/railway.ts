@@ -85,6 +85,7 @@ export default defineRailway(() => {
       GATEWAY_URL: "http://gateway.railway.internal:3001",
       SIMULATOR_URL: "http://simulator.railway.internal:3002",
       REALTIME_GROUP_ID: "web-realtime",
+      NOTIFICATION_REALTIME_GROUP_ID: "web-notifications",
     },
   });
 
@@ -153,6 +154,7 @@ export default defineRailway(() => {
     env: {
       ...commonEnv,
       NOTIFICATION_WORKER_GROUP_ID: "notification-worker",
+      NOTIFICATION_CENTER_URL: "http://web.railway.internal:3000/api/internal/notification-dispatched",
     },
   });
 
