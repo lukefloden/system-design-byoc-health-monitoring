@@ -33,6 +33,11 @@ Set these consistently across services:
 ```text
 DATABASE_URL=...
 KAFKA_BROKERS=...
+KAFKA_PARTITIONS=3
+KAFKA_RETENTION_MS=7200000
+KAFKA_RETENTION_BYTES=8388608
+KAFKA_SEGMENT_MS=300000
+KAFKA_SEGMENT_BYTES=4194304
 GATEWAY_URL=https://<gateway-service>.up.railway.app
 SIMULATOR_URL=http://<private-simulator-service>:3002
 TENANT_API_KEYS=tenant-a:<secret>,tenant-b:<secret>,noisy:<secret>
@@ -40,6 +45,21 @@ RAW_TOPIC=raw-health-observations
 HEALTH_TOPIC=workload-health
 NOTIFICATION_JOBS_TOPIC=notification-jobs
 SIMULATOR_ENABLED=false
+```
+
+Kafka does not delete records when consumers process them. Consumers commit offsets; broker storage is reclaimed only by topic retention. The demo topics use short time/byte retention, small segment rolling, and three partitions so old telemetry can be deleted promptly on a small Railway broker.
+
+The Railway Kafka service also caps JVM heap with `KAFKA_HEAP_OPTS=-Xms128m -Xmx512m`. If memory is high while disk is low, suspect broker heap/native memory rather than queue backlog.
+
+Useful broker checks from the Kafka service shell:
+
+```sh
+du -sh /tmp/kraft-combined-logs/*
+kafka-topics.sh --bootstrap-server localhost:9092 --describe
+kafka-configs.sh --bootstrap-server localhost:9092 --entity-type topics --entity-name raw-health-observations --describe
+kafka-configs.sh --bootstrap-server localhost:9092 --entity-type topics --entity-name workload-health --describe
+kafka-configs.sh --bootstrap-server localhost:9092 --entity-type topics --entity-name notification-jobs --describe
+kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --all-groups
 ```
 
 ## Troubleshooting
