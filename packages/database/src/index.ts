@@ -188,6 +188,37 @@ export async function countDeliveries(tenantId: string) {
   return Number(result.rows[0]?.total ?? 0);
 }
 
+export async function listDeliveriesSince(tenantId: string, sinceIso: string) {
+  const result = await pool.query(
+    `
+      SELECT job_id, tenant_id, cloud_id, cluster_id, workload_id, health_version, destination_type,
+        destination_target, delivered_at, attempt, status, reason, transition_from, transition_to
+      FROM notification_deliveries
+      WHERE tenant_id = $1 AND delivered_at > $2::timestamptz
+      ORDER BY delivered_at ASC
+    `,
+    [tenantId, sinceIso],
+  );
+
+  return result.rows.map((row) => ({
+    jobId: row.job_id,
+    tenantId: row.tenant_id,
+    cloudId: row.cloud_id,
+    clusterId: row.cluster_id,
+    workloadId: row.workload_id,
+    healthVersion: Number(row.health_version),
+    destination: { type: row.destination_type, target: row.destination_target },
+    deliveredAt: row.delivered_at.toISOString(),
+    attempt: row.attempt,
+    status: row.status,
+    reason: row.reason,
+    transition:
+      row.transition_from && row.transition_to
+        ? { from: row.transition_from, to: row.transition_to }
+        : undefined,
+  }));
+}
+
 export async function listDeliveries(tenantId: string) {
   const result = await pool.query(
     `

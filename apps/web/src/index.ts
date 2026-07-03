@@ -1,5 +1,5 @@
 import { notificationDispatchedSchema, notificationJobSchema, rawHealthObservationSchema, workloadHealthEvaluatedSchema, workloadKey, type RawHealthObservation } from "@byoc/contracts";
-import { countDeliveries, listDeliveries, listFleet, migrate } from "@byoc/database";
+import { countDeliveries, listDeliveries, listDeliveriesSince, listFleet, migrate } from "@byoc/database";
 import { createConsumer, parseMessage, topics } from "@byoc/kafka";
 import { Hono } from "hono";
 
@@ -22,6 +22,7 @@ const simulatorUrl = process.env.SIMULATOR_URL ?? "http://localhost:3002";
 const tenantKeys = parseTenantKeys(process.env.TENANT_API_KEYS ?? "tenant-a:dev-key-a,tenant-b:dev-key-b,noisy:dev-key-noisy");
 const seenDeliveries = new Set<string>();
 const jobCache = new Map<string, ReturnType<typeof notificationJobSchema.parse>>();
+const serverStartedAt = new Date().toISOString();
 for (const tenantId of ["tenant-a", "tenant-b", "noisy"]) {
   try {
     const deliveries = await listDeliveries(tenantId);
@@ -193,42 +194,51 @@ await notificationConsumer.run({
 setInterval(async () => {
   for (const tenantId of ["tenant-a", "tenant-b", "noisy"]) {
     try {
-      const deliveries = await listDeliveries(tenantId);
+      const deliveries = await listDeliveriesSince(tenantId, serverStartedAt);
       for (const delivery of deliveries) {
         if (seenDeliveries.has(delivery.jobId)) continue;
-        const cachedJob = jobCache.get(delivery.jobId);
-        if (cachedJob) {
-          publishDispatch(
-            notificationDispatchedSchema.parse({
-              ...cachedJob,
-              deliveredAt: delivery.deliveredAt,
-              status: delivery.status as "delivered" | "failed",
-            }),
-          );
-          continue;
+        try {
+          const cachedJob = jobCache.get(delivery.jobId);
+          if (cachedJob) {
+            publishDispatch(
+              notificationDispatchedSchema.parse({
+                ...cachedJob,
+                deliveredAt: delivery.deliveredAt,
+                status: delivery.status as "delivered" | "failed",
+              }),
+            );
+            continue;
+          }
+          if (delivery.transition) {
+            publishDispatch(
+              notificationDispatchedSchema.parse({
+                jobId: delivery.jobId,
+                tenantId: delivery.tenantId,
+                cloudId: delivery.cloudId,
+                clusterId: delivery.clusterId,
+                workloadId: delivery.workloadId,
+                healthVersion: delivery.healthVersion,
+                transition: delivery.transition,
+                reason: delivery.reason,
+                destination: delivery.destination,
+                createdAt: delivery.deliveredAt,
+                attempt: delivery.attempt,
+                deliveredAt: delivery.deliveredAt,
+                status: delivery.status as "delivered" | "failed",
+              }),
+            );
+            continue;
+          }
+          publishDispatchFromDelivery(delivery);
+        } catch (error) {
+          console.warn("delivery poll skipped", delivery.jobId, error instanceof Error ? error.message : error);
         }
-        if (!delivery.transition) continue;
-        publishDispatch(
-          notificationDispatchedSchema.parse({
-            jobId: delivery.jobId,
-            tenantId: delivery.tenantId,
-            cloudId: delivery.cloudId,
-            clusterId: delivery.clusterId,
-            workloadId: delivery.workloadId,
-            healthVersion: delivery.healthVersion,
-            transition: delivery.transition,
-            reason: delivery.reason,
-            destination: delivery.destination,
-            createdAt: delivery.deliveredAt,
-            attempt: delivery.attempt,
-            deliveredAt: delivery.deliveredAt,
-            status: delivery.status as "delivered" | "failed",
-          }),
-        );
       }
-    } catch { /* ignore transient db errors */ }
+    } catch (error) {
+      console.warn("delivery poll failed", tenantId, error instanceof Error ? error.message : error);
+    }
   }
-}, 1_500);
+}, 1_000);
 
 const port = Number(process.env.PORT ?? process.env.WEB_PORT ?? 3000);
 Bun.serve({ fetch: app.fetch, port });
@@ -259,6 +269,24 @@ function publishDispatch(dispatch: ReturnType<typeof notificationDispatchedSchem
   if (seenDeliveries.has(dispatch.jobId)) return;
   seenDeliveries.add(dispatch.jobId);
   publish(dispatch.tenantId, "notification-dispatched", dispatch);
+}
+
+function publishDispatchFromDelivery(delivery: Awaited<ReturnType<typeof listDeliveriesSince>>[number]) {
+  if (seenDeliveries.has(delivery.jobId)) return;
+  seenDeliveries.add(delivery.jobId);
+  publish(delivery.tenantId, "notification-dispatched", {
+    jobId: delivery.jobId,
+    tenantId: delivery.tenantId,
+    cloudId: delivery.cloudId,
+    clusterId: delivery.clusterId,
+    workloadId: delivery.workloadId,
+    healthVersion: delivery.healthVersion,
+    transition: delivery.transition,
+    reason: delivery.reason,
+    destination: delivery.destination,
+    deliveredAt: delivery.deliveredAt,
+    status: delivery.status,
+  });
 }
 
 function parseTenantKeys(raw: string) {
@@ -411,7 +439,13 @@ const dashboardHtml = String.raw`<!doctype html>
     .tag.queue-enqueue { color: var(--amber); }
     .tag.queue-topic { color: #8a9a82; font-weight: 600; }
     .center-status { font-size: 10px; color: var(--green); letter-spacing: .14em; }
-    .center-hint { padding: 10px 14px 12px; font-size: 11px; color: #8a9a82; border-top: 1px solid var(--line); }
+    .center-hint { padding: 8px 14px; font-size: 11px; color: #8a9a82; border-bottom: 1px solid var(--line); }
+    .center-feed { max-height: 160px; min-height: 80px; overflow: auto; padding: 8px; background: #050704; display: flex; flex-direction: column; gap: 6px; }
+    .center-line { border: 1px solid #27311f; background: #0a0f08; border-radius: 2px; padding: 8px 10px; font-size: 11px; line-height: 1.35; }
+    .center-line-head { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 4px; }
+    .center-workload { color: #f6ffe9; font-weight: 700; text-transform: uppercase; }
+    .center-line-body { color: #dcebd4; word-break: break-word; }
+    .center-line-foot { margin-top: 4px; color: #8a9a82; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
     .center-panel.live { border-color: rgb(127 212 255 / 45%); box-shadow: 0 0 24px rgb(127 212 255 / 8%); }
     .flow-step.has-unseen { position: relative; }
     .flow-step.has-unseen::after { content: ""; position: absolute; top: 8px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 8px rgb(255 207 90 / 55%); }
@@ -486,7 +520,8 @@ const dashboardHtml = String.raw`<!doctype html>
         </div>
         <div class="panel center-panel" id="centerPanel">
           <div class="section-head"><span>notification center</span><span class="center-status" id="centerStatus">listening · notification-worker</span></div>
-          <div class="center-hint">toasts show worker deliveries only (not queue jobs) · auto-dismiss after 15s · session count tracks all delivered this visit</div>
+          <div class="center-hint">toasts fade · session feed below keeps every worker delivery this visit</div>
+          <div class="center-feed" id="centerFeed"></div>
         </div>
       </div>
     </section>
@@ -499,6 +534,7 @@ const dashboardHtml = String.raw`<!doctype html>
     const changeEvents = [];
     const rawEvents = [];
     const queueEvents = [];
+    const sessionDeliveryFeed = [];
     let sessionDispatches = 0;
     let totalDispatches = 0;
     const seenDispatches = new Set();
@@ -552,6 +588,7 @@ const dashboardHtml = String.raw`<!doctype html>
       changeEvents.length = 0;
       rawEvents.length = 0;
       queueEvents.length = 0;
+      sessionDeliveryFeed.length = 0;
       sessionDispatches = 0;
       totalDispatches = 0;
       seenDispatches.clear();
@@ -623,9 +660,9 @@ const dashboardHtml = String.raw`<!doctype html>
       try {
         const response = await fetch("/api/notifications?tenantId=" + tenant.value);
         const snapshot = await response.json();
-        totalDispatches = snapshot.total ?? snapshot.deliveries.length;
-        snapshot.deliveries.forEach((delivery) => seenDispatches.add(delivery.jobId));
+        totalDispatches = Number(snapshot.total ?? 0);
         renderCenterStatus();
+        renderCenterFeed();
       } catch { /* ignore */ }
     }
 
@@ -696,7 +733,7 @@ const dashboardHtml = String.raw`<!doctype html>
 
     function renderEventLog() {
       if (logMode === "jobs") {
-        eventCount.textContent = queueEvents.length + " jobs · " + changeEvents.length + " health changes";
+        eventCount.textContent = queueEvents.length + " enqueued · " + sessionDispatches + " delivered · " + changeEvents.length + " health changes";
         eventLog.innerHTML = queueEvents.length
           ? queueEvents.map((event) => queueLineHtml(event)).join("")
           : "<div class=\"log-line\"><span class=\"log-time\">—</span><div class=\"log-main\"><div class=\"log-tags\"><span class=\"tag queue-enqueue\">idle</span></div><div class=\"log-detail muted\">Jobs appear here when notification-policy writes to notification-jobs.</div></div></div>";
@@ -721,8 +758,20 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     function renderCenterStatus() {
-      const sessionLabel = sessionDispatches + " delivered this session";
-      centerStatus.textContent = totalDispatches + " total · " + sessionLabel;
+      centerStatus.textContent = totalDispatches + " all-time · " + sessionDispatches + " this session";
+    }
+
+    function renderCenterFeed() {
+      centerFeed.innerHTML = sessionDeliveryFeed.length
+        ? sessionDeliveryFeed.map((item) => centerLineHtml(item)).join("")
+        : "<div class=\"center-line\"><div class=\"center-line-body muted\">Worker deliveries appear here. Jobs tab shows enqueued; this feed shows delivered.</div></div>";
+    }
+
+    function centerLineHtml(item) {
+      const transition = item.transition
+        ? "<span class=\"tag from\">" + item.transition.from + "</span><span class=\"tag arrow\">→</span><span class=\"tag " + item.transition.to + "\">" + item.transition.to + "</span>"
+        : "";
+      return "<div class=\"center-line\"><div class=\"center-line-head\"><span class=\"center-workload\">" + item.workloadId + "</span>" + transition + "<span class=\"toast-dest\">" + item.destination.target + "</span></div><div class=\"center-line-body\">" + item.cloudId + "/" + item.clusterId + " — " + item.reason + "</div><div class=\"center-line-foot\">" + new Date(item.at).toLocaleTimeString() + " · " + item.status + "</div></div>";
     }
 
     function addCenterDispatch(dispatch) {
@@ -730,9 +779,23 @@ const dashboardHtml = String.raw`<!doctype html>
       seenDispatches.add(dispatch.jobId);
       sessionDispatches += 1;
       totalDispatches += 1;
+      sessionDeliveryFeed.unshift({
+        at: dispatch.deliveredAt ?? new Date().toISOString(),
+        jobId: dispatch.jobId,
+        workloadId: dispatch.workloadId,
+        cloudId: dispatch.cloudId,
+        clusterId: dispatch.clusterId,
+        reason: dispatch.reason,
+        destination: dispatch.destination,
+        status: dispatch.status ?? "delivered",
+        transition: dispatch.transition ?? null,
+      });
+      if (sessionDeliveryFeed.length > 60) sessionDeliveryFeed.pop();
       centerPanel.classList.add("live");
       setTimeout(() => centerPanel.classList.remove("live"), 1_200);
       renderCenterStatus();
+      renderCenterFeed();
+      if (logMode === "jobs") renderEventLog();
       showDispatchToast(dispatch);
     }
 
@@ -744,11 +807,11 @@ const dashboardHtml = String.raw`<!doctype html>
         : "";
       toast.innerHTML = "<div class=\"toast-head\"><span class=\"toast-title\">" + dispatch.workloadId + "</span>" + transition + "<span class=\"toast-dest\">" + dispatch.destination.target + "</span></div><div class=\"toast-body\">" + dispatch.cloudId + "/" + dispatch.clusterId + " — " + dispatch.reason + "</div><div class=\"toast-foot\">notification-worker · " + (dispatch.status ?? "delivered") + "</div>";
       toastStack.prepend(toast);
-      while (toastStack.children.length > 12) {
+      while (toastStack.children.length > 6) {
         const oldest = toastStack.lastElementChild;
         if (oldest) dismissToast(oldest);
       }
-      const timer = setTimeout(() => dismissToast(toast), 15_000);
+      const timer = setTimeout(() => dismissToast(toast), 20_000);
       toast.addEventListener("click", () => {
         clearTimeout(timer);
         dismissToast(toast);
