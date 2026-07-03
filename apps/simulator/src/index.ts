@@ -12,8 +12,8 @@ const workloadProfiles = ["api", "checkout", "billing", "worker", "search"] as c
 type WorkloadProfile = (typeof workloadProfiles)[number];
 
 console.log(`customer-cloud agent simulator sending ${tenantCount * cloudIds.length * clusterCount * workloadProfiles.length} watched workloads every ${intervalMs}ms`);
-setInterval(sendHeartbeatBatch, intervalMs);
-await sendHeartbeatBatch();
+setInterval(() => void sendHeartbeatBatch().catch((error) => console.error("simulator heartbeat failed", error)), intervalMs);
+void sendHeartbeatBatch().catch((error) => console.error("simulator waiting for gateway", error));
 
 async function sendHeartbeatBatch() {
   const observations: RawHealthObservation[] = [];
@@ -91,12 +91,16 @@ function signalsFor(profile: WorkloadProfile, sequence: number): Partial<RawHeal
 async function sendObservation(tenantId: string, observation: RawHealthObservation) {
   const apiKey = tenantKeys.get(tenantId);
   if (!apiKey) throw new Error(`No API key configured for ${tenantId}`);
-  const response = await fetch(`${gatewayUrl}/observations`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": apiKey },
-    body: JSON.stringify(observation),
-  });
-  if (!response.ok) console.error("gateway rejected simulator observation", response.status, await response.text());
+  try {
+    const response = await fetch(`${gatewayUrl}/observations`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": apiKey },
+      body: JSON.stringify(observation),
+    });
+    if (!response.ok) console.error("gateway rejected simulator observation", response.status, await response.text());
+  } catch (error) {
+    console.error(`gateway unavailable for ${workloadKey(observation)}`, error instanceof Error ? error.message : error);
+  }
 }
 
 function parseTenantKeys(raw: string) {
