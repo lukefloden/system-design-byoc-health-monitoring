@@ -10,9 +10,11 @@ const tenantCount = Number(process.env.SIM_TENANTS ?? 2);
 const cloudIds = (process.env.SIM_CLOUDS ?? "aws,gcp,azure").split(",").map((cloud) => cloud.trim()).filter(Boolean);
 const clusterCount = Number(process.env.SIM_CLUSTERS ?? 2);
 const intervalMs = Number(process.env.SIM_HEARTBEAT_MS ?? 2_000);
+const jitterMs = Number(process.env.SIM_JITTER_MS ?? 250);
 const sequences = await seedSequencesFromDatabase();
 const startedAt = Date.now();
 let enabled = process.env.SIMULATOR_ENABLED === "true";
+const heartbeatTimers: ReturnType<typeof setInterval>[] = [];
 const workloadProfiles = ["api", "checkout", "billing", "worker", "search"] as const;
 type WorkloadProfile = (typeof workloadProfiles)[number];
 
@@ -22,40 +24,44 @@ app.get("/control", (c) => c.json(simulatorStatus()));
 app.post("/control", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { enabled?: boolean };
   enabled = body.enabled === true;
-  if (enabled) void sendHeartbeatBatch().catch((error) => console.error("simulator heartbeat failed", error));
   return c.json(simulatorStatus());
 });
 
 const simulatorPort = Number(process.env.SIMULATOR_PORT ?? 3002);
 Bun.serve({ fetch: app.fetch, port: simulatorPort });
 
-console.log(`customer-cloud agent simulator watching ${tenantCount * cloudIds.length * clusterCount * workloadProfiles.length} workloads every ${intervalMs}ms`);
+console.log(`customer-cloud agent simulator watching ${tenantCount * cloudIds.length * clusterCount * workloadProfiles.length} workloads every ${intervalMs}ms (staggered up to ${intervalMs}ms, jitter ±${jitterMs}ms)`);
 console.log(`simulator seeded ${sequences.size} workload sequence counters from database`);
 console.log(`simulator control listening on http://localhost:${simulatorPort}; enabled=${enabled}`);
-setInterval(() => {
-  if (enabled) void sendHeartbeatBatch().catch((error) => console.error("simulator heartbeat failed", error));
-}, intervalMs);
+scheduleAllWorkloads();
 
-async function sendHeartbeatBatch() {
-  const observations: RawHealthObservation[] = [];
+function scheduleAllWorkloads() {
   for (let tenant = 0; tenant < tenantCount; tenant += 1) {
     const tenantId = tenant === 0 ? "tenant-a" : "tenant-b";
     for (const cloudId of cloudIds) {
       for (let cluster = 1; cluster <= clusterCount; cluster += 1) {
         for (const workloadId of workloadProfiles) {
-          const observation = createObservation({ tenantId, cloudId, clusterId: `${cloudId}-cluster-${cluster}`, workloadId });
-          if (observation) observations.push(observation);
+          const base = { tenantId, cloudId, clusterId: `${cloudId}-cluster-${cluster}`, workloadId };
+          const staggerMs = stableStaggerMs(workloadKey(base), intervalMs);
+          setTimeout(() => {
+            const send = () => {
+              if (!enabled) return;
+              const observation = createObservation(base);
+              if (observation) void sendObservation(tenantId, observation).catch((error) => console.error("simulator heartbeat failed", error));
+            };
+            send();
+            heartbeatTimers.push(setInterval(send, nextHeartbeatDelayMs(workloadKey(base))));
+          }, staggerMs);
         }
       }
     }
   }
-
-  await Promise.all(observations.map((observation) => sendObservation(observation.tenantId, observation)));
 }
 
 function createObservation(base: Pick<RawHealthObservation, "tenantId" | "cloudId" | "clusterId" | "workloadId">): RawHealthObservation | undefined {
-  const now = new Date().toISOString();
   const key = workloadKey(base);
+  const sentMs = Date.now();
+  const observedMs = sentMs - observationLagMs(key);
   const sequence = (sequences.get(key) ?? 0) + 1;
   const signals = signalsFor(base.workloadId as WorkloadProfile, sequence);
   if (!signals) return undefined;
@@ -65,8 +71,8 @@ function createObservation(base: Pick<RawHealthObservation, "tenantId" | "cloudI
     eventId: crypto.randomUUID(),
     ...base,
     sequence,
-    observedAt: now,
-    sentAt: now,
+    observedAt: new Date(observedMs).toISOString(),
+    sentAt: new Date(sentMs).toISOString(),
     desiredReplicas: 3,
     readyReplicas: 3,
     unavailableReplicas: 0,
@@ -137,11 +143,30 @@ function parseTenantKeys(raw: string) {
   );
 }
 
+function stableStaggerMs(key: string, windowMs: number) {
+  let hash = 0;
+  for (let index = 0; index < key.length; index += 1) {
+    hash = (hash * 31 + key.charCodeAt(index)) >>> 0;
+  }
+  return hash % windowMs;
+}
+
+function observationLagMs(key: string) {
+  return 15 + (stableStaggerMs(`${key}:lag`, 120));
+}
+
+function nextHeartbeatDelayMs(key: string) {
+  if (jitterMs <= 0) return intervalMs;
+  const spread = stableStaggerMs(`${key}:jitter`, jitterMs * 2 + 1);
+  return intervalMs + spread - jitterMs;
+}
+
 function simulatorStatus() {
   return {
     enabled,
     watchedWorkloads: tenantCount * cloudIds.length * clusterCount * workloadProfiles.length,
     heartbeatMs: intervalMs,
+    jitterMs,
     cloudIds,
     clusterCount,
     tenantCount,
