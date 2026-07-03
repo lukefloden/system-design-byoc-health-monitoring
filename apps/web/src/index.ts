@@ -212,38 +212,59 @@ const dashboardHtml = String.raw`<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>BYOC Fleet Health</title>
   <style>
-    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #080b12; color: #e9eefb; }
-    body { margin: 0; min-height: 100vh; background: radial-gradient(circle at 20% 0%, #19325f 0, transparent 32rem), #080b12; }
-    main { width: min(1180px, calc(100vw - 32px)); margin: 0 auto; padding: 32px 0; }
-    header { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; margin-bottom: 24px; }
-    h1 { font-size: clamp(32px, 6vw, 72px); line-height: .9; letter-spacing: -0.06em; margin: 0; }
-    .panel { background: color-mix(in srgb, #111827 86%, transparent); border: 1px solid #263248; border-radius: 24px; box-shadow: 0 24px 90px rgb(0 0 0 / 35%); }
-    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; padding: 16px; margin-bottom: 18px; align-items: center; }
-    select, button { border: 1px solid #334155; background: #0f172a; color: #e2e8f0; padding: 10px 12px; border-radius: 999px; font: inherit; }
-    button { cursor: pointer; }
-    button:hover { background: #1e293b; transform: translateY(-1px); }
-    .summary { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 12px; margin-bottom: 18px; }
-    .stat { padding: 16px; }
-    .stat strong { display: block; font-size: 34px; line-height: 1; }
-    .grid { display: grid; grid-template-columns: 1.7fr .9fr; gap: 18px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 14px 16px; border-bottom: 1px solid #243044; text-align: left; vertical-align: top; }
-    th { color: #94a3b8; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
-    .pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 5px 9px; font-weight: 700; font-size: 12px; text-transform: uppercase; }
-    .group-row td { background: #0b1220; color: #bfdbfe; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; font-size: 12px; }
-    .healthy { background: #064e3b; color: #9ff0c8; } .degraded { background: #713f12; color: #fde68a; } .down { background: #7f1d1d; color: #fecaca; } .stale { background: #334155; color: #cbd5e1; } .initializing { background: #312e81; color: #c4b5fd; }
-    .muted { color: #94a3b8; }
-    .connection { font-size: 13px; padding: 8px 12px; border-radius: 999px; border: 1px solid #334155; }
-    #latency { color: #a7f3d0; }
-    @media (max-width: 860px) { header, .grid { grid-template-columns: 1fr; display: grid; } .summary { grid-template-columns: repeat(2, 1fr); } th:nth-child(4), td:nth-child(4) { display: none; } }
+    :root { color-scheme: dark; font-family: "IBM Plex Mono", "Berkeley Mono", ui-monospace, SFMono-Regular, Menlo, monospace; background: #070806; color: #e6f1df; --line: #27311f; --panel: #0d120b; --panel2: #11190f; --green: #63ff8f; --amber: #ffcf5a; --red: #ff4d4d; --gray: #74806f; --violet: #b99cff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: linear-gradient(90deg, rgb(99 255 143 / 4%) 1px, transparent 1px), linear-gradient(rgb(99 255 143 / 3%) 1px, transparent 1px), radial-gradient(circle at 12% 0%, #1a351d 0, transparent 28rem), #070806; background-size: 44px 44px, 44px 44px, auto; }
+    main { width: min(1600px, calc(100vw - 28px)); margin: 0 auto; padding: 22px 0; }
+    header { display: grid; grid-template-columns: 1fr auto; gap: 18px; align-items: end; margin-bottom: 16px; }
+    h1 { font-family: Georgia, "Times New Roman", serif; font-size: clamp(34px, 5vw, 78px); line-height: .86; letter-spacing: -.06em; margin: 0; color: #f6ffe9; text-shadow: 0 0 36px rgb(99 255 143 / 18%); }
+    .eyebrow, .muted { color: #8a9a82; }
+    .eyebrow { text-transform: uppercase; letter-spacing: .18em; font-size: 12px; margin: 0 0 10px; }
+    .connection { border: 1px solid var(--line); background: #0a0f08; border-radius: 2px; padding: 10px 12px; font-size: 12px; text-transform: uppercase; min-width: 150px; text-align: center; box-shadow: inset 0 0 18px rgb(99 255 143 / 6%); }
+    .panel { background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); border-radius: 3px; box-shadow: 0 24px 90px rgb(0 0 0 / 45%), inset 0 1px 0 rgb(255 255 255 / 4%); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; margin-bottom: 14px; align-items: center; }
+    select, button { border: 1px solid #33402a; background: #0a0f08; color: #e6f1df; padding: 8px 10px; border-radius: 2px; font: inherit; font-size: 12px; }
+    button { cursor: pointer; text-transform: uppercase; letter-spacing: .08em; }
+    button:hover { background: #142013; border-color: var(--green); color: var(--green); }
+    .summary { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 8px; margin-bottom: 14px; }
+    .stat { padding: 12px; border-left: 3px solid var(--line); }
+    .stat strong { display: block; font-size: 34px; line-height: 1; margin-top: 4px; }
+    .stat.healthy { border-color: var(--green); } .stat.degraded { border-color: var(--amber); } .stat.down { border-color: var(--red); } .stat.stale { border-color: var(--gray); } .stat.initializing { border-color: var(--violet); }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(360px, .75fr); gap: 14px; align-items: stretch; }
+    .section-head { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: .12em; font-size: 12px; color: #b9c7b2; }
+    .matrix-wrap { overflow: auto; max-height: calc(100vh - 310px); min-height: 440px; }
+    .matrix { display: grid; gap: 7px; padding: 14px; min-width: 760px; }
+    .cell { min-height: 58px; border: 1px solid #26321f; background: #0a0f08; border-radius: 2px; padding: 8px; position: relative; overflow: hidden; transition: transform .12s ease, border-color .12s ease, filter .12s ease; }
+    .cell:hover { transform: translateY(-2px); border-color: #d9ffd1; z-index: 3; }
+    .corner, .col-head, .row-head { background: #121a10; color: #aab7a3; border-color: #34402d; text-transform: uppercase; letter-spacing: .1em; font-size: 11px; font-weight: 700; }
+    .row-head { position: sticky; left: 0; z-index: 2; }
+    .col-head { position: sticky; top: 0; z-index: 2; min-height: 68px; }
+    .corner { position: sticky; top: 0; left: 0; z-index: 4; }
+    .cell strong { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cell small { color: #c1ccb9; display: block; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .state-healthy { background: linear-gradient(135deg, rgb(99 255 143 / 34%), rgb(16 40 19 / 88%)); border-color: rgb(99 255 143 / 75%); box-shadow: inset 0 0 24px rgb(99 255 143 / 15%); }
+    .state-degraded { background: linear-gradient(135deg, rgb(255 207 90 / 35%), rgb(49 32 10 / 88%)); border-color: rgb(255 207 90 / 78%); }
+    .state-down { background: linear-gradient(135deg, rgb(255 77 77 / 42%), rgb(52 8 8 / 90%)); border-color: rgb(255 77 77 / 85%); animation: alarm 1.1s infinite alternate; }
+    .state-stale { background: linear-gradient(135deg, rgb(116 128 111 / 26%), rgb(17 20 16 / 90%)); border-color: rgb(116 128 111 / 75%); filter: grayscale(.4); }
+    .state-initializing { background: linear-gradient(135deg, rgb(185 156 255 / 30%), rgb(31 22 54 / 90%)); border-color: rgb(185 156 255 / 80%); }
+    .empty { opacity: .24; background: repeating-linear-gradient(135deg, #11170f, #11170f 6px, #0b1009 6px, #0b1009 12px); }
+    .spark { position: absolute; inset: auto 8px 8px auto; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 14px currentColor; }
+    .log { height: calc(100vh - 244px); min-height: 506px; overflow: auto; padding: 10px 0; background: #050704; }
+    .log-line { display: grid; grid-template-columns: 74px 86px 1fr; gap: 8px; padding: 7px 12px; border-bottom: 1px solid rgb(99 255 143 / 8%); font-size: 12px; line-height: 1.35; }
+    .log-line:hover { background: rgb(99 255 143 / 6%); }
+    .tag { text-transform: uppercase; font-weight: 800; }
+    .tag.healthy { color: var(--green); } .tag.degraded { color: var(--amber); } .tag.down { color: var(--red); } .tag.stale { color: var(--gray); } .tag.initializing { color: var(--violet); }
+    .inspector { padding: 12px 14px; border-top: 1px solid var(--line); min-height: 92px; color: #dcebd4; }
+    @keyframes alarm { from { box-shadow: inset 0 0 18px rgb(255 77 77 / 14%); } to { box-shadow: inset 0 0 34px rgb(255 77 77 / 30%), 0 0 18px rgb(255 77 77 / 18%); } }
+    @media (max-width: 980px) { header, .workspace { grid-template-columns: 1fr; } .summary { grid-template-columns: repeat(2, 1fr); } .log { height: 360px; min-height: 360px; } }
   </style>
 </head>
 <body>
   <main>
     <header>
       <div>
-        <p class="muted">multi-tenant control plane prototype</p>
-        <h1>Fleet health, from observation to dashboard.</h1>
+        <p class="eyebrow">Control plane telemetry map</p>
+        <h1>Live fleet grid.</h1>
       </div>
       <div class="connection" id="connection">connecting</div>
     </header>
@@ -264,14 +285,22 @@ const dashboardHtml = String.raw`<!doctype html>
     </section>
 
     <section class="summary" id="summary"></section>
-    <section class="grid">
-      <div class="panel"><table><thead><tr><th>Workload</th><th>State</th><th>Reason</th><th>Freshness</th><th>Version</th></tr></thead><tbody id="workloads"></tbody></table></div>
-      <div class="panel"><table><thead><tr><th>Notifications</th></tr></thead><tbody id="notifications"></tbody></table></div>
+    <section class="workspace">
+      <div class="panel">
+        <div class="section-head"><span>service x cloud/cluster matrix</span><span id="matrixMeta">0 cells</span></div>
+        <div class="matrix-wrap"><div class="matrix" id="matrix"></div></div>
+        <div class="inspector" id="inspector">Hover a cell for workload details.</div>
+      </div>
+      <div class="panel">
+        <div class="section-head"><span>event stream</span><span id="eventCount">0 events</span></div>
+        <div class="log" id="eventLog"></div>
+      </div>
     </section>
   </main>
   <script>
     const states = ["healthy", "degraded", "down", "stale", "initializing"];
     const byWorkload = new Map();
+    const events = [];
     let source;
 
     document.querySelectorAll("button[data-scenario]").forEach((button) => {
@@ -283,24 +312,18 @@ const dashboardHtml = String.raw`<!doctype html>
           body: JSON.stringify({ tenantId: tenant.value, cloudId: cloud.value, clusterId: cloud.value + "-" + cluster.value, workloadId: workload.value })
         }).catch((error) => alert(error.message));
         button.disabled = false;
-        setTimeout(loadNotifications, 800);
       });
     });
 
-    tenant.addEventListener("change", () => { connect(); loadSnapshot(); loadNotifications(); });
+    tenant.addEventListener("change", () => { connect(); loadSnapshot(); });
 
     async function loadSnapshot() {
       const response = await fetch("/api/fleet?tenantId=" + tenant.value);
       const snapshot = await response.json();
       byWorkload.clear();
       snapshot.workloads.forEach((item) => byWorkload.set(key(item), item));
+      addEvent({ state: "initializing", workloadId: "snapshot", reason: "loaded " + snapshot.workloads.length + " workloads for " + tenant.value, cloudId: "control", clusterId: "fleet", version: 0, lastSeenAt: snapshot.serverTime });
       render();
-    }
-
-    async function loadNotifications() {
-      const response = await fetch("/api/notifications?tenantId=" + tenant.value);
-      const snapshot = await response.json();
-      notifications.innerHTML = snapshot.deliveries.map((item) => "<tr><td><strong>" + item.cloudId + " / " + item.clusterId + " / " + item.workloadId + "</strong><br><span class=\"muted\">" + item.reason + "<br>" + new Date(item.deliveredAt).toLocaleTimeString() + "</span></td></tr>").join("") || "<tr><td class=\"muted\">no deliveries yet</td></tr>";
     }
 
     function connect() {
@@ -314,28 +337,51 @@ const dashboardHtml = String.raw`<!doctype html>
         const existing = byWorkload.get(key(event));
         if (existing && event.version > existing.version + 2) loadSnapshot();
         if (!existing || event.version > existing.version) byWorkload.set(key(event), event);
+        addEvent(event);
         if (event.gatewayReceivedAt) latency.textContent = (Date.now() - Date.parse(event.gatewayReceivedAt)) + " ms";
         render();
-        loadNotifications();
       });
     }
 
     function render() {
       const items = Array.from(byWorkload.values());
-      summary.innerHTML = states.map((state) => "<div class=\"panel stat\"><span class=\"muted\">" + state + "</span><strong>" + items.filter((item) => item.state === state).length + "</strong></div>").join("");
-      let currentGroup = "";
-      workloads.innerHTML = items.map((item) => {
-        const group = item.cloudId + " / " + item.clusterId;
-        const heading = group === currentGroup ? "" : "<tr class=\"group-row\"><td colspan=\"5\">" + group + "</td></tr>";
-        currentGroup = group;
-        return heading + "<tr><td><strong>" + item.workloadId + "</strong><br><span class=\"muted\">" + item.tenantId + "</span></td><td><span class=\"pill " + item.state + "\">" + item.state + "</span></td><td>" + item.reason + "</td><td>" + freshness(item) + "</td><td>" + item.version + "</td></tr>";
-      }).join("") || "<tr><td colspan=\"5\" class=\"muted\">No workloads yet. Run a scenario.</td></tr>";
+      const columns = Array.from(new Set(items.map((item) => item.cloudId + " / " + item.clusterId))).sort();
+      const rows = Array.from(new Set(items.map((item) => item.workloadId))).sort();
+      summary.innerHTML = states.map((state) => "<div class=\"panel stat " + state + "\"><span class=\"muted\">" + state + "</span><strong>" + items.filter((item) => item.state === state).length + "</strong></div>").join("");
+      matrixMeta.textContent = items.length + " workloads / " + columns.length + " clusters";
+      matrix.style.gridTemplateColumns = "170px repeat(" + Math.max(columns.length, 1) + ", minmax(138px, 1fr))";
+      let html = "<div class=\"cell corner\">workload</div>" + columns.map((column) => "<div class=\"cell col-head\">" + column + "</div>").join("");
+      for (const row of rows) {
+        html += "<div class=\"cell row-head\">" + row + "</div>";
+        for (const column of columns) {
+          const item = items.find((candidate) => candidate.workloadId === row && candidate.cloudId + " / " + candidate.clusterId === column);
+          html += item ? cellHtml(item) : "<div class=\"cell empty\"></div>";
+        }
+      }
+      matrix.innerHTML = html || "<div class=\"cell corner\">waiting for telemetry</div>";
+      matrix.querySelectorAll("[data-key]").forEach((cell) => cell.addEventListener("mouseenter", () => inspect(byWorkload.get(cell.dataset.key))));
+      eventCount.textContent = events.length + " events";
+      eventLog.innerHTML = events.map((event) => "<div class=\"log-line\"><span>" + new Date(event.at).toLocaleTimeString() + "</span><span class=\"tag " + event.state + "\">" + event.state + "</span><span>" + event.cloudId + "/" + event.clusterId + "/" + event.workloadId + " v" + event.version + " - " + event.reason + "</span></div>").join("");
+    }
+
+    function cellHtml(item) {
+      return "<div class=\"cell state-" + item.state + "\" data-key=\"" + key(item) + "\" title=\"" + item.reason.replaceAll("\"", "'") + "\"><strong>" + item.state + "</strong><small>v" + item.version + " / " + freshness(item) + "</small><span class=\"spark\"></span></div>";
+    }
+
+    function inspect(item) {
+      if (!item) return;
+      inspector.innerHTML = "<strong>" + item.cloudId + " / " + item.clusterId + " / " + item.workloadId + "</strong><br><span class=\"tag " + item.state + "\">" + item.state + "</span> <span class=\"muted\">version " + item.version + "</span><br>" + item.reason + "<br><span class=\"muted\">last seen " + freshness(item) + " / observed " + new Date(item.observedAt).toLocaleTimeString() + "</span>";
+    }
+
+    function addEvent(event) {
+      events.unshift({ at: new Date().toISOString(), state: event.state, cloudId: event.cloudId, clusterId: event.clusterId, workloadId: event.workloadId, version: event.version, reason: event.reason });
+      if (events.length > 160) events.pop();
     }
 
     function key(item) { return item.tenantId + "/" + item.cloudId + "/" + item.clusterId + "/" + item.workloadId; }
     function freshness(item) { return Math.max(0, ((Date.now() - Date.parse(item.lastSeenAt)) / 1000)).toFixed(1) + "s ago"; }
     setInterval(render, 1000);
-    connect(); loadSnapshot(); loadNotifications();
+    connect(); loadSnapshot();
   </script>
 </body>
 </html>`;
