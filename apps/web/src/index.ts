@@ -497,7 +497,7 @@ const dashboardHtml = String.raw`<!doctype html>
     const logContextCopy = {
       raw: "<strong>topic raw-health-observations</strong> · customer-cloud agent metrics ingested through the gateway before health evaluation",
       health: "<strong>topic workload-health</strong> · evaluator output after classifying replica, probe, and latency signals into fleet health states",
-      jobs: "<strong>topic notification-jobs</strong> · policy enqueues jobs only for meaningful transitions (healthy→degraded, →down, →stale, recovery) with a 30s cooldown — expect far fewer jobs than health ticks",
+      jobs: "<strong>topic notification-jobs</strong> · jobs only on meaningful transitions (degraded, down, stale, recovery) with 30s cooldown",
     };
     let simulationBusy = false;
     let source;
