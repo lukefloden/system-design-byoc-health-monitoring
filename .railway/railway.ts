@@ -34,6 +34,7 @@ export default defineRailway(() => {
   });
 
   const commonEnv = {
+    RAILPACK_INSTALL_CMD: "bun install --frozen-lockfile",
     DATABASE_URL: db.env.DATABASE_URL,
     KAFKA_BROKERS: "kafka.railway.internal:9092",
     RAW_TOPIC: "raw-health-observations",
