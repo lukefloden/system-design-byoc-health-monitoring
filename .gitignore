@@ -10,5 +10,6 @@ test-results
 apps/simulator/sequences.json
 sequences.json
 *.png
+!screenshots/*.png
 *.log
 .playwright-mcp/
