@@ -102,10 +102,10 @@ app.post("/api/simulator/scenarios/:scenario", async (c) => {
 
   if (scenario === "noisy") {
     const requests = Array.from({ length: 80 }, (_, index) =>
-      sendObservation("noisy", createObservation({ tenantId: "noisy", cloudId: "aws", clusterId: `aws-cluster-${(index % 3) + 1}`, workloadId: `batch-${index % 12}` })),
+      sendObservation(tenantId, createObservation({ tenantId, cloudId: "aws", clusterId: `aws-cluster-${(index % 3) + 1}`, workloadId: `batch-${index % 12}` })),
     );
     const results = await Promise.allSettled(requests);
-    return c.json({ scenario, sent: results.filter((result) => result.status === "fulfilled").length, attempted: results.length });
+    return c.json({ scenario, tenantId, sent: results.filter((result) => result.status === "fulfilled").length, attempted: results.length });
   }
 
   if (scenario === "multi-cloud") {
@@ -260,9 +260,13 @@ const dashboardHtml = String.raw`<!doctype html>
     select, button { border: 1px solid #33402a; background: #0a0f08; color: #e6f1df; padding: 8px 10px; border-radius: 2px; font: inherit; font-size: 12px; }
     button { cursor: pointer; text-transform: uppercase; letter-spacing: .08em; }
     button:hover { background: #142013; border-color: var(--green); color: var(--green); }
-    .sim-toggle { border-color: var(--amber); color: var(--amber); }
-    .sim-toggle.on { border-color: var(--green); color: var(--green); box-shadow: inset 0 0 18px rgb(99 255 143 / 10%); }
-    .sim-toggle.off { border-color: var(--gray); color: #b6c0af; }
+    .cta-bar { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; margin-bottom: 12px; border-left: 4px solid var(--amber); }
+    .cta-bar.on { border-left-color: var(--green); }
+    .cta-left { display: flex; flex-direction: column; gap: 2px; }
+    .cta-left strong { font-size: 14px; letter-spacing: .04em; }
+    .sim-toggle { font-size: 13px; padding: 10px 18px; border-width: 2px; font-weight: 800; }
+    .sim-toggle.on { border-color: var(--green); color: var(--green); background: rgb(99 255 143 / 8%); box-shadow: inset 0 0 24px rgb(99 255 143 / 12%), 0 0 18px rgb(99 255 143 / 8%); }
+    .sim-toggle.off { border-color: var(--amber); color: var(--amber); background: rgb(255 207 90 / 6%); }
     .summary { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 8px; margin-bottom: 14px; }
     .stat { padding: 12px; border-left: 3px solid var(--line); }
     .stat strong { display: block; font-size: 34px; line-height: 1; margin-top: 4px; }
@@ -306,12 +310,19 @@ const dashboardHtml = String.raw`<!doctype html>
       <div class="connection" id="connection">connecting</div>
     </header>
 
+    <section class="panel cta-bar" id="simulationCta">
+      <div class="cta-left">
+        <strong>Customer-cloud telemetry</strong>
+        <span class="muted">Continuous agent simulation</span>
+      </div>
+      <button class="sim-toggle off" id="simulationToggle" type="button">start simulation</button>
+    </section>
+
     <section class="panel toolbar">
       <select id="tenant"><option>tenant-a</option><option>tenant-b</option><option>noisy</option></select>
       <select id="cloud"><option>aws</option><option>gcp</option><option>azure</option></select>
       <select id="cluster"><option>cluster-1</option><option>cluster-2</option></select>
       <select id="workload"><option>manual-demo</option><option>api</option><option>checkout</option><option>billing</option><option>worker</option><option>search</option></select>
-      <button class="sim-toggle off" id="simulationToggle" type="button">simulation off</button>
       <button data-scenario="healthy">healthy</button>
       <button data-scenario="degraded">degraded</button>
       <button data-scenario="down">down</button>
@@ -390,8 +401,9 @@ const dashboardHtml = String.raw`<!doctype html>
       simulationEnabled = status.enabled === true;
       simulationToggle.classList.toggle("on", simulationEnabled);
       simulationToggle.classList.toggle("off", !simulationEnabled);
-      simulationToggle.textContent = status.unavailable ? "simulation unavailable" : simulationEnabled ? "simulation on" : "simulation off";
-      simulationToggle.title = status.unavailable ? "Simulator service is not reachable" : "Toggle continuous customer-cloud telemetry";
+      simulationCta.classList.toggle("on", simulationEnabled);
+      simulationToggle.textContent = status.unavailable ? "simulator unavailable" : simulationEnabled ? "stop simulation" : "start simulation";
+      simulationToggle.title = status.unavailable ? "Simulator service is not reachable" : simulationEnabled ? "Stop continuous customer-cloud telemetry" : "Start continuous customer-cloud telemetry";
     }
 
     async function loadSnapshot() {
