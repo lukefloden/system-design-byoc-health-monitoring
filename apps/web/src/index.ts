@@ -280,7 +280,7 @@ const dashboardHtml = String.raw`<!doctype html>
     .matrix-wrap { overflow: auto; max-height: calc(100vh - 310px); min-height: 440px; }
     .matrix { display: grid; gap: 7px; padding: 14px; min-width: 760px; }
     .cell { min-height: 58px; border: 1px solid #26321f; background: #0a0f08; border-radius: 2px; padding: 8px; position: relative; overflow: hidden; transition: transform .12s ease, border-color .12s ease, filter .12s ease; }
-    .cell:hover { transform: translateY(-2px); border-color: #d9ffd1; z-index: 3; }
+    .cell:not(.corner):not(.col-head):not(.row-head):hover { transform: translateY(-2px); border-color: #d9ffd1; z-index: 3; }
     .corner, .col-head, .row-head { background: #121a10; color: #aab7a3; border-color: #34402d; text-transform: uppercase; letter-spacing: .1em; font-size: 11px; font-weight: 700; }
     .row-head { position: sticky; left: 0; z-index: 2; }
     .col-head { position: sticky; top: 0; z-index: 2; min-height: 68px; }
@@ -293,7 +293,6 @@ const dashboardHtml = String.raw`<!doctype html>
     .state-stale { background: linear-gradient(135deg, rgb(116 128 111 / 26%), rgb(17 20 16 / 90%)); border-color: rgb(116 128 111 / 75%); filter: grayscale(.4); }
     .state-initializing { background: linear-gradient(135deg, rgb(185 156 255 / 30%), rgb(31 22 54 / 90%)); border-color: rgb(185 156 255 / 80%); }
     .empty { opacity: .24; background: repeating-linear-gradient(135deg, #11170f, #11170f 6px, #0b1009 6px, #0b1009 12px); }
-    .spark { position: absolute; inset: auto 8px 8px auto; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 14px currentColor; }
     .log { height: calc(100vh - 244px); min-height: 506px; overflow: auto; padding: 10px 0; background: #050704; }
     .log-line { display: grid; grid-template-columns: 74px 86px 1fr; gap: 8px; padding: 7px 12px; border-bottom: 1px solid rgb(99 255 143 / 8%); font-size: 12px; line-height: 1.35; }
     .log-line:hover { background: rgb(99 255 143 / 6%); }
@@ -471,7 +470,7 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     function cellHtml(item) {
-      return "<div class=\"cell state-" + item.state + "\" data-key=\"" + key(item) + "\" title=\"" + item.reason.replaceAll("\"", "'") + "\"><strong>" + item.state + "</strong><small>" + telemetryLabel(item) + "</small><span class=\"spark\"></span></div>";
+      return "<div class=\"cell state-" + item.state + "\" data-key=\"" + key(item) + "\" title=\"" + item.reason.replaceAll("\"", "'") + "\"><strong>" + item.state + "</strong><small>" + telemetryLabel(item) + "</small></div>";
     }
 
     function inspect(item) {
