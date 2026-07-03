@@ -312,7 +312,7 @@ const dashboardHtml = String.raw`<!doctype html>
     .center-panel { flex: 0 0 auto; }
     .section-head { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: .12em; font-size: 12px; color: #b9c7b2; }
     .section-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
-    .log { flex: 1 1 auto; height: calc(100vh - 430px); min-height: 300px; overflow: auto; padding: 10px 0; background: #050704; }
+    .log { flex: 1 1 auto; height: calc(100vh - 390px); min-height: 300px; overflow: auto; padding: 10px 0; background: #050704; }
     .log-line { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 4px 12px; padding: 8px 12px; border-bottom: 1px solid rgb(99 255 143 / 8%); font-size: 12px; line-height: 1.35; }
     .log-time { color: #8a9a82; white-space: nowrap; }
     .log-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -340,25 +340,34 @@ const dashboardHtml = String.raw`<!doctype html>
     .tag.arrow { color: #5f6b59; font-weight: 400; }
     .tag.healthy { color: var(--green); } .tag.degraded { color: var(--amber); } .tag.down { color: var(--red); } .tag.stale { color: var(--gray); } .tag.initializing { color: var(--violet); }
     .inspector { padding: 12px 14px; border-top: 1px solid var(--line); min-height: 92px; color: #dcebd4; }
-    .queue-strip { display: none; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: #8a9a82; background: #080b07; }
-    .queue-strip.visible { display: block; }
+    .flow-rail { display: flex; align-items: stretch; gap: 0; padding: 10px 12px; border-bottom: 1px solid var(--line); background: #080b07; overflow-x: auto; }
+    .flow-step { flex: 1 1 0; min-width: 108px; border: 1px solid #2a3524; background: #0a0f08; color: #8a9a82; padding: 10px 12px; border-radius: 2px; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 4px; font: inherit; transition: border-color .15s ease, background .15s ease, color .15s ease; }
+    .flow-step:hover:not(.active) { border-color: #44553a; color: #dcebd4; }
+    .flow-step.active { border-color: var(--green); color: var(--green); background: rgb(99 255 143 / 8%); box-shadow: inset 0 0 18px rgb(99 255 143 / 6%); }
+    .flow-step-num { font-size: 10px; letter-spacing: .14em; opacity: .75; text-transform: uppercase; }
+    .flow-step-label { font-size: 11px; font-weight: 700; letter-spacing: .02em; line-height: 1.3; text-transform: lowercase; }
+    .flow-connector { display: flex; align-items: center; padding: 0 5px; color: #5f6b59; flex: 0 0 auto; font-size: 14px; }
+    .log-context { padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 11px; color: #8a9a82; background: #080b07; line-height: 1.45; }
+    .log-context strong { color: #b9c7b2; font-weight: 600; }
     .tag.queue-enqueue { color: var(--amber); }
     .tag.queue-topic { color: #8a9a82; font-weight: 600; }
     .center-status { font-size: 10px; color: var(--green); letter-spacing: .14em; }
-    .center-status.offline { color: var(--gray); }
+    .center-hint { padding: 10px 14px 12px; font-size: 11px; color: #8a9a82; border-top: 1px solid var(--line); }
     .center-panel.live { border-color: rgb(127 212 255 / 45%); box-shadow: 0 0 24px rgb(127 212 255 / 8%); }
-    .center-feed { max-height: 220px; min-height: 140px; overflow: auto; padding: 8px; background: #050704; display: flex; flex-direction: column; gap: 8px; }
-    .center-card { border: 1px solid #27311f; background: #0a0f08; border-radius: 2px; padding: 10px 12px; font-size: 12px; line-height: 1.35; }
-    .center-card.new { animation: center-in .45s ease; border-color: rgb(127 212 255 / 55%); }
-    .center-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
-    .center-workload { color: #f6ffe9; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
-    .dest-badge { border: 1px solid #33402a; border-radius: 2px; padding: 2px 6px; font-size: 10px; color: #7fd4ff; text-transform: uppercase; letter-spacing: .08em; }
-    .center-card-body { color: #dcebd4; margin-bottom: 6px; word-break: break-word; }
-    .center-card-foot { color: #8a9a82; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
-    .seg-option.has-unseen::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: var(--amber); vertical-align: middle; }
-    @keyframes center-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+    .flow-step.has-unseen { position: relative; }
+    .flow-step.has-unseen::after { content: ""; position: absolute; top: 8px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 8px rgb(255 207 90 / 55%); }
+    .toast-stack { position: fixed; right: 18px; bottom: 18px; z-index: 100; display: flex; flex-direction: column-reverse; gap: 10px; width: min(380px, calc(100vw - 36px)); pointer-events: none; }
+    .toast { pointer-events: auto; border: 1px solid #33402a; background: color-mix(in srgb, #0d120b 94%, transparent); border-radius: 8px; padding: 14px 16px; box-shadow: 0 18px 50px rgb(0 0 0 / 58%), inset 0 1px 0 rgb(255 255 255 / 4%); animation: toast-in .35s cubic-bezier(.21, 1.02, .73, 1); border-left: 3px solid #7fd4ff; }
+    .toast.leaving { animation: toast-out .28s ease forwards; }
+    .toast-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .toast-title { color: #f6ffe9; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+    .toast-dest { border: 1px solid #33402a; border-radius: 4px; padding: 2px 7px; font-size: 10px; color: #7fd4ff; text-transform: uppercase; letter-spacing: .08em; }
+    .toast-body { color: #dcebd4; font-size: 12px; line-height: 1.4; word-break: break-word; }
+    .toast-foot { margin-top: 8px; font-size: 10px; color: #8a9a82; text-transform: uppercase; letter-spacing: .1em; }
+    @keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes toast-out { to { opacity: 0; transform: translateY(10px) scale(.96); } }
     @keyframes alarm { from { box-shadow: inset 0 0 18px rgb(255 77 77 / 14%); } to { box-shadow: inset 0 0 34px rgb(255 77 77 / 30%), 0 0 18px rgb(255 77 77 / 18%); } }
-    @media (max-width: 980px) { header, .workspace { grid-template-columns: 1fr; } .summary { grid-template-columns: repeat(2, 1fr); } .log { height: 280px; min-height: 280px; } }
+    @media (max-width: 980px) { header, .workspace { grid-template-columns: 1fr; } .summary { grid-template-columns: repeat(2, 1fr); } .log { height: 280px; min-height: 280px; } .flow-step-label { font-size: 10px; } }
   </style>
 </head>
 <body>
@@ -407,17 +416,25 @@ const dashboardHtml = String.raw`<!doctype html>
       </div>
       <div class="side-column">
         <div class="panel event-panel">
-          <div class="section-head"><span>event stream</span><div class="section-actions"><div class="seg-control" id="logModeControl" role="group" aria-label="Event stream view"><button class="seg-option active" id="logModeChanges" type="button">changes</button><button class="seg-option" id="logModeRaw" type="button">raw</button><button class="seg-option" id="logModeQueue" type="button">queue</button></div><span id="eventCount">0 changes</span></div></div>
-          <div class="queue-strip" id="queueStrip">topic <strong>notification-jobs</strong> · kafka queue input</div>
+          <div class="section-head"><span>live logs</span><span id="eventCount">0 changes</span></div>
+          <div class="flow-rail" id="logModeControl" role="tablist" aria-label="Telemetry pipeline logs">
+            <button class="flow-step" id="logModeRaw" type="button" role="tab" data-mode="raw"><span class="flow-step-num">step 1</span><span class="flow-step-label">raw metric updates</span></button>
+            <span class="flow-connector" aria-hidden="true">→</span>
+            <button class="flow-step active" id="logModeHealth" type="button" role="tab" data-mode="health"><span class="flow-step-num">step 2</span><span class="flow-step-label">health state changes</span></button>
+            <span class="flow-connector" aria-hidden="true">→</span>
+            <button class="flow-step" id="logModeJobs" type="button" role="tab" data-mode="jobs"><span class="flow-step-num">step 3</span><span class="flow-step-label">notification jobs</span></button>
+          </div>
+          <div class="log-context" id="logContext"></div>
           <div class="log" id="eventLog"></div>
         </div>
         <div class="panel center-panel" id="centerPanel">
           <div class="section-head"><span>notification center</span><span class="center-status" id="centerStatus">listening · notification-worker</span></div>
-          <div class="center-feed" id="centerFeed"></div>
+          <div class="center-hint">worker dispatches stack as toasts in the bottom-right when jobs are delivered to downstream targets.</div>
         </div>
       </div>
     </section>
   </main>
+  <div class="toast-stack" id="toastStack" aria-live="polite" aria-label="Notification dispatches"></div>
   <script>
     const staleThresholdMs = ${staleThresholdMs};
     const states = ["healthy", "degraded", "down", "stale", "initializing"];
@@ -425,29 +442,35 @@ const dashboardHtml = String.raw`<!doctype html>
     const changeEvents = [];
     const rawEvents = [];
     const queueEvents = [];
-    const centerDispatches = [];
+    let dispatchCount = 0;
+    const seenDispatches = new Set();
     let simulationEnabled = false;
-    let logMode = "changes";
-    let queueUnseen = 0;
+    let logMode = "health";
+    let jobsUnseen = 0;
+    const logContextCopy = {
+      raw: "<strong>topic raw-health-observations</strong> · customer-cloud agent metrics ingested through the gateway before health evaluation",
+      health: "<strong>topic workload-health</strong> · evaluator output after classifying replica, probe, and latency signals into fleet health states",
+      jobs: "<strong>topic notification-jobs</strong> · notification-policy enqueues durable jobs when a workload crosses a meaningful health transition",
+    };
     let simulationBusy = false;
     let source;
     let snapshotLoaded = false;
     let snapshotRequest = 0;
 
-    logModeChanges.addEventListener("click", () => setLogMode("changes"));
     logModeRaw.addEventListener("click", () => setLogMode("raw"));
-    logModeQueue.addEventListener("click", () => setLogMode("queue"));
+    logModeHealth.addEventListener("click", () => setLogMode("health"));
+    logModeJobs.addEventListener("click", () => setLogMode("jobs"));
 
     function setLogMode(mode) {
       logMode = mode;
-      if (mode === "queue") {
-        queueUnseen = 0;
-        logModeQueue.classList.remove("has-unseen");
+      if (mode === "jobs") {
+        jobsUnseen = 0;
+        logModeJobs.classList.remove("has-unseen");
       }
-      logModeChanges.classList.toggle("active", logMode === "changes");
       logModeRaw.classList.toggle("active", logMode === "raw");
-      logModeQueue.classList.toggle("active", logMode === "queue");
-      queueStrip.classList.toggle("visible", logMode === "queue");
+      logModeHealth.classList.toggle("active", logMode === "health");
+      logModeJobs.classList.toggle("active", logMode === "jobs");
+      logContext.innerHTML = logContextCopy[logMode];
       render();
     }
 
@@ -471,12 +494,14 @@ const dashboardHtml = String.raw`<!doctype html>
       changeEvents.length = 0;
       rawEvents.length = 0;
       queueEvents.length = 0;
-      centerDispatches.length = 0;
-      queueUnseen = 0;
-      logModeQueue.classList.remove("has-unseen");
+      dispatchCount = 0;
+      seenDispatches.clear();
+      jobsUnseen = 0;
+      toastStack.innerHTML = "";
+      logModeJobs.classList.remove("has-unseen");
       connect();
       void loadSnapshot();
-      void loadCenterBaseline();
+      void loadDispatchCount();
     });
 
     async function loadSimulationStatus() {
@@ -535,26 +560,13 @@ const dashboardHtml = String.raw`<!doctype html>
       render();
     }
 
-    async function loadCenterBaseline() {
+    async function loadDispatchCount() {
       try {
         const response = await fetch("/api/notifications?tenantId=" + tenant.value);
         const snapshot = await response.json();
-        centerDispatches.length = 0;
-        snapshot.deliveries.forEach((delivery) => {
-          centerDispatches.push({
-            at: delivery.deliveredAt,
-            jobId: delivery.jobId,
-            cloudId: delivery.cloudId,
-            clusterId: delivery.clusterId,
-            workloadId: delivery.workloadId,
-            reason: delivery.reason,
-            destination: delivery.destination,
-            status: delivery.status,
-            transition: null,
-            fresh: false,
-          });
-        });
-        renderCenter();
+        dispatchCount = snapshot.deliveries.length;
+        snapshot.deliveries.forEach((delivery) => seenDispatches.add(delivery.jobId));
+        renderCenterStatus();
       } catch { /* ignore */ }
     }
 
@@ -585,23 +597,23 @@ const dashboardHtml = String.raw`<!doctype html>
       source.addEventListener("notification-queued", (message) => {
         const event = JSON.parse(message.data);
         addQueueEvent(event);
-        if (logMode !== "queue") {
-          queueUnseen += 1;
-          logModeQueue.classList.add("has-unseen");
+        if (logMode !== "jobs") {
+          jobsUnseen += 1;
+          logModeJobs.classList.add("has-unseen");
         } else {
           renderEventLog();
         }
       });
       source.addEventListener("notification-dispatched", (message) => {
         const dispatch = JSON.parse(message.data);
-        addCenterDispatch(dispatch, true);
+        addCenterDispatch(dispatch);
       });
     }
 
     function render() {
       renderFleet();
       renderEventLog();
-      renderCenter();
+      renderCenterStatus();
     }
 
     function renderFleet() {
@@ -624,7 +636,7 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     function renderEventLog() {
-      if (logMode === "queue") {
+      if (logMode === "jobs") {
         eventCount.textContent = queueEvents.length + " jobs";
         eventLog.innerHTML = queueEvents.length
           ? queueEvents.map((event) => queueLineHtml(event)).join("")
@@ -632,7 +644,7 @@ const dashboardHtml = String.raw`<!doctype html>
         return;
       }
       const visibleEvents = logMode === "raw" ? rawEvents : changeEvents;
-      eventCount.textContent = visibleEvents.length + (logMode === "raw" ? " events" : " changes");
+      eventCount.textContent = visibleEvents.length + (logMode === "raw" ? " metrics" : " changes");
       eventLog.innerHTML = visibleEvents.map((event) => {
         const tag = event.fromState && event.fromState !== event.state
           ? "<div class=\"log-tags\"><span class=\"tag from\">" + event.fromState + "</span><span class=\"tag arrow\">→</span><span class=\"tag " + event.state + "\">" + event.state + "</span></div>"
@@ -649,18 +661,43 @@ const dashboardHtml = String.raw`<!doctype html>
       return "<div class=\"log-line\"><span class=\"log-time\">" + new Date(event.at).toLocaleTimeString() + "</span><div class=\"log-main\"><div class=\"log-tags\"><span class=\"tag queue-enqueue\">enqueue</span><span class=\"tag queue-topic\">" + event.topic + "</span>" + transition + "</div><div class=\"log-detail\">" + job.cloudId + "/" + job.clusterId + "/" + job.workloadId + " → " + job.destination.target + " · " + job.reason + "</div></div></div>";
     }
 
-    function renderCenter() {
-      centerStatus.textContent = "listening · notification-worker";
-      centerFeed.innerHTML = centerDispatches.length
-        ? centerDispatches.map((item) => centerCardHtml(item)).join("")
-        : "<div class=\"center-card\"><div class=\"center-card-body muted\">Outbound dispatches from notification-worker appear here when jobs are delivered to downstream targets.</div><div class=\"center-card-foot\">waiting for worker output</div></div>";
+    function renderCenterStatus() {
+      centerStatus.textContent = "listening · notification-worker · " + dispatchCount + " sent";
     }
 
-    function centerCardHtml(item) {
-      const transition = item.transition
-        ? "<span class=\"tag from\">" + item.transition.from + "</span><span class=\"tag arrow\">→</span><span class=\"tag " + item.transition.to + "\">" + item.transition.to + "</span>"
+    function addCenterDispatch(dispatch) {
+      if (seenDispatches.has(dispatch.jobId)) return;
+      seenDispatches.add(dispatch.jobId);
+      dispatchCount += 1;
+      centerPanel.classList.add("live");
+      setTimeout(() => centerPanel.classList.remove("live"), 1_200);
+      renderCenterStatus();
+      showDispatchToast(dispatch);
+    }
+
+    function showDispatchToast(dispatch) {
+      const toast = document.createElement("div");
+      toast.className = "toast";
+      const transition = dispatch.transition
+        ? "<span class=\"tag from\">" + dispatch.transition.from + "</span><span class=\"tag arrow\">→</span><span class=\"tag " + dispatch.transition.to + "\">" + dispatch.transition.to + "</span>"
         : "";
-      return "<div class=\"center-card" + (item.fresh ? " new" : "") + "\"><div class=\"center-card-head\"><span class=\"center-workload\">" + item.workloadId + "</span>" + transition + "<span class=\"dest-badge\">" + item.destination.target + "</span></div><div class=\"center-card-body\">" + item.cloudId + "/" + item.clusterId + " — " + item.reason + "</div><div class=\"center-card-foot\">notification-worker · " + item.status + " · " + new Date(item.at).toLocaleTimeString() + "</div></div>";
+      toast.innerHTML = "<div class=\"toast-head\"><span class=\"toast-title\">" + dispatch.workloadId + "</span>" + transition + "<span class=\"toast-dest\">" + dispatch.destination.target + "</span></div><div class=\"toast-body\">" + dispatch.cloudId + "/" + dispatch.clusterId + " — " + dispatch.reason + "</div><div class=\"toast-foot\">notification-worker · " + (dispatch.status ?? "delivered") + "</div>";
+      toastStack.prepend(toast);
+      while (toastStack.children.length > 5) {
+        const oldest = toastStack.lastElementChild;
+        if (oldest) dismissToast(oldest);
+      }
+      const timer = setTimeout(() => dismissToast(toast), 6_500);
+      toast.addEventListener("click", () => {
+        clearTimeout(timer);
+        dismissToast(toast);
+      });
+    }
+
+    function dismissToast(toast) {
+      if (toast.classList.contains("leaving")) return;
+      toast.classList.add("leaving");
+      toast.addEventListener("animationend", () => toast.remove(), { once: true });
     }
 
     function addQueueEvent(event) {
@@ -670,28 +707,6 @@ const dashboardHtml = String.raw`<!doctype html>
         job: event.job,
       });
       if (queueEvents.length > 80) queueEvents.pop();
-    }
-
-    function addCenterDispatch(dispatch, fresh) {
-      const existing = centerDispatches.findIndex((item) => item.jobId === dispatch.jobId);
-      if (existing >= 0) centerDispatches.splice(existing, 1);
-      centerDispatches.unshift({
-        at: dispatch.deliveredAt ?? new Date().toISOString(),
-        jobId: dispatch.jobId,
-        cloudId: dispatch.cloudId,
-        clusterId: dispatch.clusterId,
-        workloadId: dispatch.workloadId,
-        reason: dispatch.reason,
-        destination: dispatch.destination,
-        status: dispatch.status ?? "delivered",
-        transition: dispatch.transition ?? null,
-        fresh: fresh === true,
-      });
-      if (centerDispatches.length > 40) centerDispatches.pop();
-      centerPanel.classList.add("live");
-      setTimeout(() => centerPanel.classList.remove("live"), 1_200);
-      renderCenter();
-      if (fresh) setTimeout(() => { centerDispatches.forEach((item) => { item.fresh = false; }); renderCenter(); }, 500);
     }
 
     function cellHtml(item) {
@@ -733,7 +748,8 @@ const dashboardHtml = String.raw`<!doctype html>
     }
     setInterval(renderFleet, 1000);
     setInterval(loadSimulationStatus, 10_000);
-    connect(); loadSnapshot(); loadSimulationStatus(); loadCenterBaseline();
+    setLogMode("health");
+    connect(); loadSnapshot(); loadSimulationStatus(); loadDispatchCount();
   </script>
 </body>
 </html>`;
