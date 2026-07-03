@@ -1,9 +1,33 @@
-import { defineRailway, github, group, image, postgres, project, service, volume } from "railway/iac";
+import { defineRailway, github, group, image, project, service, volume } from "railway/iac";
 
 const rootFiles = ["package.json", "bun.lock", "tsconfig.json"];
 
 export default defineRailway(() => {
-  const db = postgres("postgres");
+  const postgresData = volume("postgres-data", { region: "us-east4-eqdc4a", sizeMB: 5120 });
+  const db = service("postgres", {
+    source: image("ghcr.io/railwayapp-templates/postgres-ssl:18"),
+    volumeMounts: {
+      "/var/lib/postgresql/data": postgresData,
+    },
+    tcp: [5432],
+    env: {
+      PGDATA: "/var/lib/postgresql/data/pgdata",
+      PGHOST: "${{RAILWAY_PRIVATE_DOMAIN}}",
+      PGPORT: "5432",
+      PGUSER: "${{POSTGRES_USER}}",
+      PGDATABASE: "${{POSTGRES_DB}}",
+      PGPASSWORD: "${{POSTGRES_PASSWORD}}",
+      POSTGRES_DB: "railway",
+      DATABASE_URL: "postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{PGDATABASE}}",
+      POSTGRES_USER: "postgres",
+      SSL_CERT_DAYS: "820",
+      POSTGRES_PASSWORD: {
+        generator: 'secret(32, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")',
+      },
+      DATABASE_PUBLIC_URL: "postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_TCP_PROXY_DOMAIN}}:${{RAILWAY_TCP_PROXY_PORT}}/${{PGDATABASE}}",
+      RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "60",
+    },
+  });
   const kafkaData = volume("kafka-data", { region: "us-east4-eqdc4a", sizeMB: 2048 });
 
   const kafka = service("kafka", {
@@ -136,6 +160,6 @@ export default defineRailway(() => {
   const workers = group("Control plane workers", [gateway, evaluator, materializer, simulator, notificationPolicy, notificationWorker]);
 
   return project("fleet-health-control-plane", {
-    resources: [db, kafka, kafkaData, workers, web],
+    resources: [db, postgresData, kafka, kafkaData, workers, web],
   });
 });
