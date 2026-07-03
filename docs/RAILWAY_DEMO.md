@@ -31,10 +31,11 @@ Set these consistently across services:
 ```text
 DATABASE_URL=...
 KAFKA_BROKERS=...
-KAFKA_RETENTION_MS=21600000
-KAFKA_RETENTION_BYTES=33554432
+KAFKA_PARTITIONS=3
+KAFKA_RETENTION_MS=7200000
+KAFKA_RETENTION_BYTES=8388608
 KAFKA_SEGMENT_MS=300000
-KAFKA_SEGMENT_BYTES=16777216
+KAFKA_SEGMENT_BYTES=4194304
 GATEWAY_URL=https://<gateway-service>.up.railway.app
 TENANT_API_KEYS=tenant-a:<secret>,tenant-b:<secret>,noisy:<secret>
 RAW_TOPIC=raw-health-observations
@@ -42,16 +43,19 @@ HEALTH_TOPIC=workload-health
 NOTIFICATION_JOBS_TOPIC=notification-jobs
 ```
 
-Kafka does not delete records when consumers process them. Consumers commit offsets; broker storage is reclaimed only by topic retention. The demo topics use short time/byte retention and small segment rolling so old telemetry can be deleted promptly on a small Railway broker.
+Kafka does not delete records when consumers process them. Consumers commit offsets; broker storage is reclaimed only by topic retention. The demo topics use short time/byte retention, small segment rolling, and three partitions so old telemetry can be deleted promptly on a small Railway broker.
 
-Useful broker checks from a Redpanda shell:
+The Railway Kafka service also caps JVM heap with `KAFKA_HEAP_OPTS=-Xms128m -Xmx512m`. If memory is high while disk is low, suspect broker heap/native memory rather than queue backlog.
+
+Useful broker checks from the Kafka service shell:
 
 ```sh
-rpk topic list
-rpk topic describe-storage raw-health-observations workload-health notification-jobs
-rpk group list
-rpk group describe health-evaluators health-materializers notification-policy notification-worker
-rpk topic describe raw-health-observations workload-health notification-jobs --configs
+du -sh /tmp/kraft-combined-logs/*
+kafka-topics.sh --bootstrap-server localhost:9092 --describe
+kafka-configs.sh --bootstrap-server localhost:9092 --entity-type topics --entity-name raw-health-observations --describe
+kafka-configs.sh --bootstrap-server localhost:9092 --entity-type topics --entity-name workload-health --describe
+kafka-configs.sh --bootstrap-server localhost:9092 --entity-type topics --entity-name notification-jobs --describe
+kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --all-groups
 ```
 
 Expose only `web` and `gateway`. Keep worker services private.

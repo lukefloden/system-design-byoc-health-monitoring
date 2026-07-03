@@ -4,7 +4,7 @@ const rootFiles = ["package.json", "bun.lock", "tsconfig.json"];
 
 export default defineRailway(() => {
   const db = postgres("postgres");
-  const kafkaData = volume("kafka-data", { region: "us-west2", sizeMB: 2048 });
+  const kafkaData = volume("kafka-data", { region: "us-east4-eqdc4a", sizeMB: 2048 });
 
   const kafka = service("kafka", {
     source: image("apache/kafka:3.7.0"),
@@ -17,7 +17,16 @@ export default defineRailway(() => {
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT",
       KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093",
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1",
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true",
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: "3",
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false",
+      KAFKA_NUM_PARTITIONS: "3",
+      KAFKA_LOG_CLEANUP_POLICY: "delete",
+      KAFKA_LOG_RETENTION_MS: "7200000",
+      KAFKA_LOG_RETENTION_BYTES: "8388608",
+      KAFKA_LOG_SEGMENT_MS: "300000",
+      KAFKA_LOG_SEGMENT_BYTES: "4194304",
+      KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: "60000",
+      KAFKA_HEAP_OPTS: "-Xms128m -Xmx512m",
     },
     volumeMounts: {
       "/tmp/kraft-combined-logs": kafkaData,
@@ -30,7 +39,11 @@ export default defineRailway(() => {
     RAW_TOPIC: "raw-health-observations",
     HEALTH_TOPIC: "workload-health",
     NOTIFICATION_JOBS_TOPIC: "notification-jobs",
-    KAFKA_PARTITIONS: "12",
+    KAFKA_PARTITIONS: "3",
+    KAFKA_RETENTION_MS: "7200000",
+    KAFKA_RETENTION_BYTES: "8388608",
+    KAFKA_SEGMENT_MS: "300000",
+    KAFKA_SEGMENT_BYTES: "4194304",
     TENANT_API_KEYS: "tenant-a:dev-key-a,tenant-b:dev-key-b,noisy:dev-key-noisy",
     STALE_THRESHOLD_MS: "4500",
     NOTIFICATION_COOLDOWN_MS: "30000",
