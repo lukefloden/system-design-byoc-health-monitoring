@@ -18,6 +18,7 @@ for (const tenantId of ["tenant-a", "tenant-b", "noisy"]) {
   } catch { /* tenant may not have data yet */ }
 }
 const gatewayUrl = process.env.GATEWAY_URL ?? "http://localhost:3001";
+const simulatorUrl = process.env.SIMULATOR_URL ?? "http://localhost:3002";
 const tenantKeys = parseTenantKeys(process.env.TENANT_API_KEYS ?? "tenant-a:dev-key-a,tenant-b:dev-key-b,noisy:dev-key-noisy");
 
 app.get("/healthz", (c) => c.json({ ok: true }));
@@ -34,6 +35,31 @@ app.get("/api/notifications", async (c) => {
   const tenantId = c.req.query("tenantId") ?? "tenant-a";
   const deliveries = await listDeliveries(tenantId);
   return c.json({ tenantId, serverTime: new Date().toISOString(), deliveries });
+});
+
+app.get("/api/simulator/control", async (c) => {
+  try {
+    const response = await fetch(`${simulatorUrl}/control`);
+    const status = (await response.json()) as Record<string, unknown>;
+    return c.json(status, response.ok ? 200 : 502);
+  } catch (error) {
+    return c.json({ enabled: false, unavailable: true, error: error instanceof Error ? error.message : "simulator unavailable" }, 503);
+  }
+});
+
+app.post("/api/simulator/control", async (c) => {
+  try {
+    const body = (await c.req.json().catch(() => ({}))) as { enabled?: boolean };
+    const response = await fetch(`${simulatorUrl}/control`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: body.enabled === true }),
+    });
+    const status = (await response.json()) as Record<string, unknown>;
+    return c.json(status, response.ok ? 200 : 502);
+  } catch (error) {
+    return c.json({ enabled: false, unavailable: true, error: error instanceof Error ? error.message : "simulator unavailable" }, 503);
+  }
 });
 
 app.get("/api/fleet/events", (c) => {
@@ -76,10 +102,10 @@ app.post("/api/simulator/scenarios/:scenario", async (c) => {
 
   if (scenario === "noisy") {
     const requests = Array.from({ length: 80 }, (_, index) =>
-      sendObservation("noisy", createObservation({ tenantId: "noisy", cloudId: "aws", clusterId: `aws-cluster-${(index % 3) + 1}`, workloadId: `batch-${index % 12}` })),
+      sendObservation(tenantId, createObservation({ tenantId, cloudId: "aws", clusterId: `aws-cluster-${(index % 3) + 1}`, workloadId: `batch-${index % 12}` })),
     );
     const results = await Promise.allSettled(requests);
-    return c.json({ scenario, sent: results.filter((result) => result.status === "fulfilled").length, attempted: results.length });
+    return c.json({ scenario, tenantId, sent: results.filter((result) => result.status === "fulfilled").length, attempted: results.length });
   }
 
   if (scenario === "multi-cloud") {
@@ -234,6 +260,13 @@ const dashboardHtml = String.raw`<!doctype html>
     select, button { border: 1px solid #33402a; background: #0a0f08; color: #e6f1df; padding: 8px 10px; border-radius: 2px; font: inherit; font-size: 12px; }
     button { cursor: pointer; text-transform: uppercase; letter-spacing: .08em; }
     button:hover { background: #142013; border-color: var(--green); color: var(--green); }
+    .cta-bar { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; margin-bottom: 12px; border-left: 4px solid var(--amber); }
+    .cta-bar.on { border-left-color: var(--green); }
+    .cta-left { display: flex; flex-direction: column; gap: 2px; }
+    .cta-left strong { font-size: 14px; letter-spacing: .04em; }
+    .sim-toggle { font-size: 13px; padding: 10px 18px; border-width: 2px; font-weight: 800; }
+    .sim-toggle.on { border-color: var(--green); color: var(--green); background: rgb(99 255 143 / 8%); box-shadow: inset 0 0 24px rgb(99 255 143 / 12%), 0 0 18px rgb(99 255 143 / 8%); }
+    .sim-toggle.off { border-color: var(--amber); color: var(--amber); background: rgb(255 207 90 / 6%); }
     .summary { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 8px; margin-bottom: 14px; }
     .stat { padding: 12px; border-left: 3px solid var(--line); }
     .stat strong { display: block; font-size: 34px; line-height: 1; margin-top: 4px; }
@@ -277,6 +310,14 @@ const dashboardHtml = String.raw`<!doctype html>
       <div class="connection" id="connection">connecting</div>
     </header>
 
+    <section class="panel cta-bar" id="simulationCta">
+      <div class="cta-left">
+        <strong>Customer-cloud telemetry</strong>
+        <span class="muted">Continuous agent simulation</span>
+      </div>
+      <button class="sim-toggle off" id="simulationToggle" type="button">start simulation</button>
+    </section>
+
     <section class="panel toolbar">
       <select id="tenant"><option>tenant-a</option><option>tenant-b</option><option>noisy</option></select>
       <select id="cloud"><option>aws</option><option>gcp</option><option>azure</option></select>
@@ -309,7 +350,14 @@ const dashboardHtml = String.raw`<!doctype html>
     const states = ["healthy", "degraded", "down", "stale", "initializing"];
     const byWorkload = new Map();
     const events = [];
+    let simulationEnabled = false;
     let source;
+
+    simulationToggle.addEventListener("click", async () => {
+      simulationToggle.disabled = true;
+      await setSimulation(!simulationEnabled);
+      simulationToggle.disabled = false;
+    });
 
     document.querySelectorAll("button[data-scenario]").forEach((button) => {
       button.addEventListener("click", async () => {
@@ -324,6 +372,39 @@ const dashboardHtml = String.raw`<!doctype html>
     });
 
     tenant.addEventListener("change", () => { connect(); loadSnapshot(); });
+
+    async function loadSimulationStatus() {
+      try {
+        const status = await fetch("/api/simulator/control").then((response) => response.json());
+        updateSimulationStatus(status);
+      } catch {
+        updateSimulationStatus({ enabled: false, unavailable: true });
+      }
+    }
+
+    async function setSimulation(enabled) {
+      try {
+        const status = await fetch("/api/simulator/control", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ enabled })
+        }).then((response) => response.json());
+        updateSimulationStatus(status);
+        addEvent({ state: status.enabled ? "healthy" : "stale", workloadId: "simulator", reason: status.enabled ? "simulation telemetry enabled" : "simulation telemetry paused", cloudId: "control", clusterId: "runtime", version: 0, lastSeenAt: new Date().toISOString() });
+        render();
+      } catch {
+        updateSimulationStatus({ enabled: false, unavailable: true });
+      }
+    }
+
+    function updateSimulationStatus(status) {
+      simulationEnabled = status.enabled === true;
+      simulationToggle.classList.toggle("on", simulationEnabled);
+      simulationToggle.classList.toggle("off", !simulationEnabled);
+      simulationCta.classList.toggle("on", simulationEnabled);
+      simulationToggle.textContent = status.unavailable ? "simulator unavailable" : simulationEnabled ? "stop simulation" : "start simulation";
+      simulationToggle.title = status.unavailable ? "Simulator service is not reachable" : simulationEnabled ? "Stop continuous customer-cloud telemetry" : "Start continuous customer-cloud telemetry";
+    }
 
     async function loadSnapshot() {
       const response = await fetch("/api/fleet?tenantId=" + tenant.value);
@@ -389,7 +470,8 @@ const dashboardHtml = String.raw`<!doctype html>
     function key(item) { return item.tenantId + "/" + item.cloudId + "/" + item.clusterId + "/" + item.workloadId; }
     function freshness(item) { return Math.max(0, ((Date.now() - Date.parse(item.lastSeenAt)) / 1000)).toFixed(1) + "s ago"; }
     setInterval(render, 1000);
-    connect(); loadSnapshot();
+    setInterval(loadSimulationStatus, 10_000);
+    connect(); loadSnapshot(); loadSimulationStatus();
   </script>
 </body>
 </html>`;

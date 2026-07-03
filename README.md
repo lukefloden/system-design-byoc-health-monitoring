@@ -71,7 +71,7 @@ bun run db:migrate
 bun run dev
 ```
 
-Open <http://localhost:3000>. `bun run dev` starts the control plane and a customer-cloud agent simulator that continuously reports example workloads across AWS, GCP, and Azure clusters.
+Open <http://localhost:3000>. `bun run dev` starts the control plane and an idle customer-cloud agent simulator. Use the dashboard `simulation on/off` control to start or pause continuous telemetry.
 
 Useful commands:
 
@@ -93,7 +93,7 @@ The `dev` script starts:
 - fake notification worker
 - customer-cloud agent simulator
 
-The simulator behaves like the customer-side controller from the architecture diagram:
+The simulator behaves like the customer-side controller from the architecture diagram when enabled:
 
 - `api` stays healthy
 - `checkout` stays degraded
@@ -101,7 +101,7 @@ The simulator behaves like the customer-side controller from the architecture di
 - `worker` pauses reports long enough to become stale, then recovers
 - `search` flaps between healthy, degraded, and down
 
-For Railway, deploy the simulator as its own service with the same `GATEWAY_URL` and `TENANT_API_KEYS` environment variables. It represents customer-side agents/controllers running in customer clouds and sending heartbeats through the ingest gateway.
+For Railway, deploy the simulator as its own service with `SIMULATOR_ENABLED=false`, `GATEWAY_URL`, and `TENANT_API_KEYS`. It represents customer-side agents/controllers running in customer clouds and sending heartbeats through the ingest gateway only when enabled from the dashboard.
 
 ## Core health states
 
