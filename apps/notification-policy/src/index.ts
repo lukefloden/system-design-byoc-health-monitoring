@@ -1,4 +1,4 @@
-import { notificationJobSchema, workloadHealthEvaluatedSchema, workloadKey, type HealthState } from "@byoc/contracts";
+import { isMeaningfulTransition, notificationJobSchema, workloadHealthEvaluatedSchema, workloadKey, type HealthState } from "@byoc/contracts";
 import { migrate, pool } from "@byoc/database";
 import { createConsumer, createProducer, parseMessage, topics } from "@byoc/kafka";
 
@@ -76,15 +76,6 @@ await consumer.run({
 });
 
 console.log(`notification policy consuming ${topics.health} as ${groupId}`);
-
-function isMeaningfulTransition(from: HealthState, to: HealthState) {
-  if (from === to) return false;
-  if (from === "healthy" && to === "degraded") return true;
-  if ((from === "healthy" || from === "degraded") && to === "down") return true;
-  if (to === "stale" && from !== "initializing") return true;
-  if ((from === "degraded" || from === "down" || from === "stale") && to === "healthy") return true;
-  return false;
-}
 
 function outsideCooldown(lastNotifiedAt: Date | null) {
   return !lastNotifiedAt || Date.now() - lastNotifiedAt.getTime() > cooldownMs;

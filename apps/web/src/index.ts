@@ -277,6 +277,10 @@ const dashboardHtml = String.raw`<!doctype html>
     .stat.healthy { border-color: var(--green); } .stat.degraded { border-color: var(--amber); } .stat.down { border-color: var(--red); } .stat.stale { border-color: var(--gray); } .stat.initializing { border-color: var(--violet); }
     .workspace { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(360px, .75fr); gap: 14px; align-items: stretch; }
     .section-head { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: .12em; font-size: 12px; color: #b9c7b2; }
+    .section-actions { display: flex; align-items: center; gap: 10px; }
+    .log-toggle { font-size: 11px; padding: 5px 10px; border-width: 1px; font-weight: 700; letter-spacing: .1em; }
+    .log-toggle.changes { border-color: var(--green); color: var(--green); background: rgb(99 255 143 / 8%); }
+    .log-toggle.raw { border-color: var(--gray); color: #c1ccb9; background: rgb(116 128 111 / 10%); }
     .matrix-wrap { overflow: auto; max-height: calc(100vh - 310px); min-height: 440px; }
     .matrix { display: grid; gap: 7px; padding: 14px; min-width: 760px; }
     .cell { min-height: 58px; border: 1px solid #26321f; background: #0a0f08; border-radius: 2px; padding: 8px; position: relative; overflow: hidden; transition: transform .12s ease, border-color .12s ease, filter .12s ease; }
@@ -294,9 +298,11 @@ const dashboardHtml = String.raw`<!doctype html>
     .state-initializing { background: linear-gradient(135deg, rgb(185 156 255 / 30%), rgb(31 22 54 / 90%)); border-color: rgb(185 156 255 / 80%); }
     .empty { opacity: .24; background: repeating-linear-gradient(135deg, #11170f, #11170f 6px, #0b1009 6px, #0b1009 12px); }
     .log { height: calc(100vh - 244px); min-height: 506px; overflow: auto; padding: 10px 0; background: #050704; }
-    .log-line { display: grid; grid-template-columns: 74px 86px 1fr; gap: 8px; padding: 7px 12px; border-bottom: 1px solid rgb(99 255 143 / 8%); font-size: 12px; line-height: 1.35; }
+    .log-line { display: grid; grid-template-columns: 74px minmax(110px, 140px) 1fr; gap: 8px; padding: 7px 12px; border-bottom: 1px solid rgb(99 255 143 / 8%); font-size: 12px; line-height: 1.35; }
     .log-line:hover { background: rgb(99 255 143 / 6%); }
     .tag { text-transform: uppercase; font-weight: 800; }
+    .tag.from { color: #8a9a82; font-weight: 600; }
+    .tag.arrow { color: #5f6b59; font-weight: 400; }
     .tag.healthy { color: var(--green); } .tag.degraded { color: var(--amber); } .tag.down { color: var(--red); } .tag.stale { color: var(--gray); } .tag.initializing { color: var(--violet); }
     .inspector { padding: 12px 14px; border-top: 1px solid var(--line); min-height: 92px; color: #dcebd4; }
     @keyframes alarm { from { box-shadow: inset 0 0 18px rgb(255 77 77 / 14%); } to { box-shadow: inset 0 0 34px rgb(255 77 77 / 30%), 0 0 18px rgb(255 77 77 / 18%); } }
@@ -344,7 +350,7 @@ const dashboardHtml = String.raw`<!doctype html>
         <div class="inspector" id="inspector">Hover a cell for workload details.</div>
       </div>
       <div class="panel">
-        <div class="section-head"><span>event stream</span><span id="eventCount">0 events</span></div>
+        <div class="section-head"><span>event stream</span><div class="section-actions"><button class="log-toggle changes" id="logModeToggle" type="button" title="Show health status transitions only">changes</button><span id="eventCount">0 changes</span></div></div>
         <div class="log" id="eventLog"></div>
       </div>
     </section>
@@ -355,9 +361,19 @@ const dashboardHtml = String.raw`<!doctype html>
     const byWorkload = new Map();
     const events = [];
     let simulationEnabled = false;
+    let showRawLog = false;
     let source;
     let snapshotLoaded = false;
     let snapshotRequest = 0;
+
+    logModeToggle.addEventListener("click", () => {
+      showRawLog = !showRawLog;
+      logModeToggle.classList.toggle("changes", !showRawLog);
+      logModeToggle.classList.toggle("raw", showRawLog);
+      logModeToggle.textContent = showRawLog ? "raw" : "changes";
+      logModeToggle.title = showRawLog ? "Showing every health evaluation" : "Showing health status transitions only";
+      render();
+    });
 
     simulationToggle.addEventListener("click", async () => {
       simulationToggle.disabled = true;
@@ -396,7 +412,7 @@ const dashboardHtml = String.raw`<!doctype html>
           body: JSON.stringify({ enabled })
         }).then((response) => response.json());
         updateSimulationStatus(status);
-        addEvent({ state: status.enabled ? "healthy" : "stale", workloadId: "simulator", reason: status.enabled ? "simulation telemetry enabled" : "simulation telemetry paused", cloudId: "control", clusterId: "runtime", version: 0, lastSeenAt: new Date().toISOString() });
+        addEvent({ state: status.enabled ? "healthy" : "stale", workloadId: "simulator", reason: status.enabled ? "simulation telemetry enabled" : "simulation telemetry paused", cloudId: "control", clusterId: "runtime", version: 0, lastSeenAt: new Date().toISOString(), control: true });
         render();
       } catch {
         updateSimulationStatus({ enabled: false, unavailable: true, error: "Check SIMULATOR_URL" });
@@ -420,7 +436,7 @@ const dashboardHtml = String.raw`<!doctype html>
       if (requestId !== snapshotRequest) return;
       byWorkload.clear();
       snapshot.workloads.forEach((item) => byWorkload.set(key(item), item));
-      addEvent({ state: "initializing", workloadId: "snapshot", reason: "loaded " + snapshot.workloads.length + " workloads for " + tenant.value, cloudId: "control", clusterId: "fleet", version: 0, lastSeenAt: snapshot.serverTime });
+      addEvent({ state: "initializing", workloadId: "snapshot", reason: "loaded " + snapshot.workloads.length + " workloads for " + tenant.value, cloudId: "control", clusterId: "fleet", version: 0, lastSeenAt: snapshot.serverTime, control: true });
       render();
     }
 
@@ -441,7 +457,9 @@ const dashboardHtml = String.raw`<!doctype html>
         const applied = !existing || event.version > existing.version;
         if (applied) byWorkload.set(key(event), event);
         if (applied) {
-          addEvent(event);
+          const fromState = existing?.state;
+          const isChange = !existing || fromState !== event.state;
+          addEvent({ ...event, fromState, isChange });
           if (event.gatewayReceivedAt) latency.textContent = (Date.now() - Date.parse(event.gatewayReceivedAt)) + " ms";
         }
         render();
@@ -465,8 +483,14 @@ const dashboardHtml = String.raw`<!doctype html>
       }
       matrix.innerHTML = html || "<div class=\"cell corner\">waiting for telemetry</div>";
       matrix.querySelectorAll("[data-key]").forEach((cell) => cell.addEventListener("mouseenter", () => inspect(byWorkload.get(cell.dataset.key))));
-      eventCount.textContent = events.length + " events";
-      eventLog.innerHTML = events.map((event) => "<div class=\"log-line\"><span>" + new Date(event.at).toLocaleTimeString() + "</span><span class=\"tag " + event.state + "\">" + event.state + "</span><span>" + event.cloudId + "/" + event.clusterId + "/" + event.workloadId + " - " + event.reason + "</span></div>").join("");
+      const visibleEvents = showRawLog ? events : events.filter((event) => event.isChange || event.control);
+      eventCount.textContent = visibleEvents.length + (showRawLog ? " events" : " changes");
+      eventLog.innerHTML = visibleEvents.map((event) => {
+        const tag = event.fromState && event.fromState !== event.state
+          ? "<span class=\"tag from\">" + event.fromState + "</span><span class=\"tag arrow\">→</span><span class=\"tag " + event.state + "\">" + event.state + "</span>"
+          : "<span class=\"tag " + event.state + "\">" + event.state + "</span>";
+        return "<div class=\"log-line\"><span>" + new Date(event.at).toLocaleTimeString() + "</span>" + tag + "<span>" + event.cloudId + "/" + event.clusterId + "/" + event.workloadId + " - " + event.reason + "</span></div>";
+      }).join("");
     }
 
     function cellHtml(item) {
@@ -479,7 +503,18 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     function addEvent(event) {
-      events.unshift({ at: new Date().toISOString(), state: event.state, cloudId: event.cloudId, clusterId: event.clusterId, workloadId: event.workloadId, version: event.version, reason: event.reason });
+      events.unshift({
+        at: new Date().toISOString(),
+        state: event.state,
+        fromState: event.fromState,
+        isChange: event.isChange === true,
+        control: event.control === true,
+        cloudId: event.cloudId,
+        clusterId: event.clusterId,
+        workloadId: event.workloadId,
+        version: event.version,
+        reason: event.reason,
+      });
       if (events.length > 160) events.pop();
     }
 
