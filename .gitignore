@@ -7,3 +7,7 @@ coverage
 playwright-report
 test-results
 .DS_Store
+sequences.json
+*.png
+*.log
+.playwright-mcp/

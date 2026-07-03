@@ -9,6 +9,14 @@ const app = new Hono();
 const subscribers = new Map<string, Set<ReadableStreamDefaultController<Uint8Array>>>();
 const encoder = new TextEncoder();
 const sequenceByWorkload = new Map<string, number>();
+for (const tenantId of ["tenant-a", "tenant-b", "noisy"]) {
+  try {
+    const workloads = await listFleet(tenantId);
+    for (const workload of workloads) {
+      sequenceByWorkload.set(workloadKey(workload), workload.sequence);
+    }
+  } catch { /* tenant may not have data yet */ }
+}
 const gatewayUrl = process.env.GATEWAY_URL ?? "http://localhost:3001";
 const tenantKeys = parseTenantKeys(process.env.TENANT_API_KEYS ?? "tenant-a:dev-key-a,tenant-b:dev-key-b,noisy:dev-key-noisy");
 

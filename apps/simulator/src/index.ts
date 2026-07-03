@@ -6,7 +6,8 @@ const tenantCount = Number(process.env.SIM_TENANTS ?? 2);
 const cloudIds = (process.env.SIM_CLOUDS ?? "aws,gcp,azure").split(",").map((cloud) => cloud.trim()).filter(Boolean);
 const clusterCount = Number(process.env.SIM_CLUSTERS ?? 2);
 const intervalMs = Number(process.env.SIM_HEARTBEAT_MS ?? 2_000);
-const sequences = new Map<string, number>();
+const sequencesPath = new URL("../sequences.json", import.meta.url);
+const sequences = new Map<string, number>(Object.entries(await Bun.file(sequencesPath).json().catch(() => ({}))));
 const startedAt = Date.now();
 const workloadProfiles = ["api", "checkout", "billing", "worker", "search"] as const;
 type WorkloadProfile = (typeof workloadProfiles)[number];
@@ -30,6 +31,7 @@ async function sendHeartbeatBatch() {
   }
 
   await Promise.all(observations.map((observation) => sendObservation(observation.tenantId, observation)));
+  await Bun.write(sequencesPath, JSON.stringify(Object.fromEntries(sequences), null, 2));
 }
 
 function createObservation(base: Pick<RawHealthObservation, "tenantId" | "cloudId" | "clusterId" | "workloadId">): RawHealthObservation | undefined {
