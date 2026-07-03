@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resume order matches Railway reference-variable dependencies in .railway/railway.ts.
+RESUME_ORDER=(
+  Postgres
+  kafka
+  gateway
+  evaluator
+  materializer
+  simulator
+  notification-policy
+  notification-worker
+  web
+)
+
+usage() {
+  cat <<'EOF'
+Resume all Railway services by redeploying their latest deployment.
+
+Services start in dependency order so Postgres and Kafka are up before workers.
+
+Usage: scripts/railway-resume.sh [options]
+
+Options:
+  -e, --environment <name>  Railway environment (default: linked environment)
+  -p, --project <id>        Railway project ID (default: linked project)
+  -h, --help                Show this help
+
+Examples:
+  bun run railway:resume
+  scripts/railway-resume.sh --environment production
+EOF
+}
+
+require_cmd() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    echo "error: required command not found: $1" >&2
+    exit 1
+  fi
+}
+
+service_exists() {
+  local needle="$1"
+  local service
+  while IFS= read -r service; do
+    [[ "$service" == "$needle" ]] && return 0
+  done <<<"$existing_services"
+  return 1
+}
+
+project=""
+environment=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -e | --environment)
+      environment="${2:-}"
+      shift 2
+      ;;
+    -p | --project)
+      project="${2:-}"
+      shift 2
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "error: unknown argument: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+require_cmd railway
+require_cmd jq
+
+railway_args=()
+if [[ -n "$project" ]]; then
+  railway_args+=(-p "$project")
+fi
+if [[ -n "$environment" ]]; then
+  railway_args+=(-e "$environment")
+fi
+
+existing_services="$(railway service list --json "${railway_args[@]}" | jq -r '.[].name')"
+
+if [[ -z "$existing_services" ]]; then
+  echo "error: no services found; link a project with 'railway link'" >&2
+  exit 1
+fi
+
+resume_services=()
+for service in "${RESUME_ORDER[@]}"; do
+  if service_exists "$service"; then
+    resume_services+=("$service")
+  fi
+done
+
+while IFS= read -r service; do
+  [[ -z "$service" ]] && continue
+  in_order=0
+  for ordered in "${RESUME_ORDER[@]}"; do
+    if [[ "$ordered" == "$service" ]]; then
+      in_order=1
+      break
+    fi
+  done
+  if [[ "$in_order" -eq 0 ]]; then
+    resume_services+=("$service")
+  fi
+done <<<"$existing_services"
+
+for service in "${resume_services[@]}"; do
+  echo "Resuming ${service}..."
+  railway redeploy "${railway_args[@]}" --service "$service" -y
+done
+
+echo "All services resumed."
