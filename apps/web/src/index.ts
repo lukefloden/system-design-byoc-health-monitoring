@@ -143,7 +143,9 @@ app.post("/api/simulator/scenarios/:scenario", async (c) => {
   return c.json({ scenario, observation });
 });
 
-const consumer = await createConsumer("web-realtime", process.env.REALTIME_GROUP_ID ?? "web-realtime", topics.health);
+const consumer = await createConsumer("web-realtime", process.env.REALTIME_GROUP_ID ?? "web-realtime", topics.health, {
+  fromBeginning: false,
+});
 await consumer.run({
   eachMessage: async (payload) => {
     const event = workloadHealthEvaluatedSchema.parse(parseMessage(payload));
@@ -352,6 +354,8 @@ const dashboardHtml = String.raw`<!doctype html>
     const events = [];
     let simulationEnabled = false;
     let source;
+    let snapshotLoaded = false;
+    let snapshotRequest = 0;
 
     simulationToggle.addEventListener("click", async () => {
       simulationToggle.disabled = true;
@@ -371,7 +375,7 @@ const dashboardHtml = String.raw`<!doctype html>
       });
     });
 
-    tenant.addEventListener("change", () => { connect(); loadSnapshot(); });
+    tenant.addEventListener("change", () => { snapshotRequest = 0; connect(); void loadSnapshot(); });
 
     async function loadSimulationStatus() {
       try {
@@ -408,8 +412,10 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     async function loadSnapshot() {
+      const requestId = ++snapshotRequest;
       const response = await fetch("/api/fleet?tenantId=" + tenant.value);
       const snapshot = await response.json();
+      if (requestId !== snapshotRequest) return;
       byWorkload.clear();
       snapshot.workloads.forEach((item) => byWorkload.set(key(item), item));
       addEvent({ state: "initializing", workloadId: "snapshot", reason: "loaded " + snapshot.workloads.length + " workloads for " + tenant.value, cloudId: "control", clusterId: "fleet", version: 0, lastSeenAt: snapshot.serverTime });
@@ -420,15 +426,22 @@ const dashboardHtml = String.raw`<!doctype html>
       if (source) source.close();
       connection.textContent = "connecting";
       source = new EventSource("/api/fleet/events?tenantId=" + tenant.value);
-      source.addEventListener("connected", () => connection.textContent = "connected");
+      source.addEventListener("connected", () => {
+        connection.textContent = "connected";
+        if (snapshotLoaded) void loadSnapshot();
+        snapshotLoaded = true;
+      });
       source.addEventListener("error", () => connection.textContent = "reconnecting");
       source.addEventListener("workload", (message) => {
         const event = JSON.parse(message.data);
         const existing = byWorkload.get(key(event));
-        if (existing && event.version > existing.version + 2) loadSnapshot();
-        if (!existing || event.version > existing.version) byWorkload.set(key(event), event);
-        addEvent(event);
-        if (event.gatewayReceivedAt) latency.textContent = (Date.now() - Date.parse(event.gatewayReceivedAt)) + " ms";
+        if (existing && event.version > existing.version + 2) void loadSnapshot();
+        const applied = !existing || event.version > existing.version;
+        if (applied) byWorkload.set(key(event), event);
+        if (applied) {
+          addEvent(event);
+          if (event.gatewayReceivedAt) latency.textContent = (Date.now() - Date.parse(event.gatewayReceivedAt)) + " ms";
+        }
         render();
       });
     }
