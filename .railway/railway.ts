@@ -1,4 +1,4 @@
-import { defineRailway, group, image, postgres, project, service, volume } from "railway/iac";
+import { defineRailway, github, group, image, postgres, project, service, volume } from "railway/iac";
 
 export default defineRailway(() => {
   const db = postgres("postgres");
@@ -35,6 +35,7 @@ export default defineRailway(() => {
   };
 
   const web = service("web", {
+    source: github("your-org/fleet-health-control-plane", { branch: "main" }),
     start: "bun run apps/web/src/index.ts",
     healthcheck: "/healthz",
     healthcheckTimeout: 120,
@@ -47,6 +48,7 @@ export default defineRailway(() => {
   });
 
   const gateway = service("gateway", {
+    source: github("your-org/fleet-health-control-plane", { branch: "main" }),
     start: "bun run apps/gateway/src/index.ts",
     healthcheck: "/healthz",
     healthcheckTimeout: 120,
@@ -57,6 +59,7 @@ export default defineRailway(() => {
   });
 
   const evaluator = service("evaluator", {
+    source: github("your-org/fleet-health-control-plane", { branch: "main" }),
     start: "bun run apps/evaluator/src/index.ts",
     env: {
       ...commonEnv,
@@ -65,6 +68,7 @@ export default defineRailway(() => {
   });
 
   const materializer = service("materializer", {
+    source: github("your-org/fleet-health-control-plane", { branch: "main" }),
     start: "bun run apps/materializer/src/index.ts",
     env: {
       ...commonEnv,
@@ -73,6 +77,7 @@ export default defineRailway(() => {
   });
 
   const simulator = service("simulator", {
+    source: github("your-org/fleet-health-control-plane", { branch: "main" }),
     start: "bun run apps/simulator/src/index.ts",
     env: {
       ...commonEnv,
@@ -85,6 +90,7 @@ export default defineRailway(() => {
   });
 
   const notificationPolicy = service("notification-policy", {
+    source: github("your-org/fleet-health-control-plane", { branch: "main" }),
     start: "bun run apps/notification-policy/src/index.ts",
     env: {
       ...commonEnv,
@@ -93,6 +99,7 @@ export default defineRailway(() => {
   });
 
   const notificationWorker = service("notification-worker", {
+    source: github("your-org/fleet-health-control-plane", { branch: "main" }),
     start: "bun run apps/notification-worker/src/index.ts",
     env: {
       ...commonEnv,
