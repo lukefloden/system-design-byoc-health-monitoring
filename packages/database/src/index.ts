@@ -9,6 +9,7 @@ export const pool = new Pool({
 
 export type FleetRow = {
   tenantId: string;
+  cloudId: string;
   clusterId: string;
   workloadId: string;
   version: number;
@@ -26,6 +27,7 @@ export async function migrate() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS current_workload_health (
       tenant_id text NOT NULL,
+      cloud_id text NOT NULL,
       cluster_id text NOT NULL,
       workload_id text NOT NULL,
       version bigint NOT NULL,
@@ -37,14 +39,19 @@ export async function migrate() {
       evaluated_at timestamptz NOT NULL,
       last_seen_at timestamptz NOT NULL,
       materialized_at timestamptz NOT NULL DEFAULT now(),
-      PRIMARY KEY (tenant_id, cluster_id, workload_id)
+      PRIMARY KEY (tenant_id, cloud_id, cluster_id, workload_id)
     );
+
+    ALTER TABLE current_workload_health ADD COLUMN IF NOT EXISTS cloud_id text NOT NULL DEFAULT 'aws';
+    ALTER TABLE current_workload_health DROP CONSTRAINT IF EXISTS current_workload_health_pkey;
+    ALTER TABLE current_workload_health ADD PRIMARY KEY (tenant_id, cloud_id, cluster_id, workload_id);
 
     CREATE INDEX IF NOT EXISTS current_workload_health_tenant_state_idx
     ON current_workload_health (tenant_id, state);
 
     CREATE TABLE IF NOT EXISTS notification_state (
       tenant_id text NOT NULL,
+      cloud_id text NOT NULL,
       cluster_id text NOT NULL,
       workload_id text NOT NULL,
       last_health_version bigint NOT NULL,
@@ -52,12 +59,17 @@ export async function migrate() {
       last_notified_at timestamptz,
       flap_count integer NOT NULL DEFAULT 0,
       updated_at timestamptz NOT NULL DEFAULT now(),
-      PRIMARY KEY (tenant_id, cluster_id, workload_id)
+      PRIMARY KEY (tenant_id, cloud_id, cluster_id, workload_id)
     );
+
+    ALTER TABLE notification_state ADD COLUMN IF NOT EXISTS cloud_id text NOT NULL DEFAULT 'aws';
+    ALTER TABLE notification_state DROP CONSTRAINT IF EXISTS notification_state_pkey;
+    ALTER TABLE notification_state ADD PRIMARY KEY (tenant_id, cloud_id, cluster_id, workload_id);
 
     CREATE TABLE IF NOT EXISTS notification_deliveries (
       job_id text PRIMARY KEY,
       tenant_id text NOT NULL,
+      cloud_id text NOT NULL,
       cluster_id text NOT NULL,
       workload_id text NOT NULL,
       health_version bigint NOT NULL,
@@ -68,6 +80,8 @@ export async function migrate() {
       status text NOT NULL,
       reason text NOT NULL
     );
+
+    ALTER TABLE notification_deliveries ADD COLUMN IF NOT EXISTS cloud_id text NOT NULL DEFAULT 'aws';
   `);
 }
 
@@ -75,10 +89,10 @@ export async function upsertCurrentHealth(event: WorkloadHealthEvaluated) {
   const result = await pool.query(
     `
       INSERT INTO current_workload_health (
-        tenant_id, cluster_id, workload_id, version, sequence, state,
+        tenant_id, cloud_id, cluster_id, workload_id, version, sequence, state,
         reason_code, reason, observed_at, evaluated_at, last_seen_at, materialized_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
-      ON CONFLICT (tenant_id, cluster_id, workload_id) DO UPDATE SET
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+      ON CONFLICT (tenant_id, cloud_id, cluster_id, workload_id) DO UPDATE SET
         version = EXCLUDED.version,
         sequence = EXCLUDED.sequence,
         state = EXCLUDED.state,
@@ -93,6 +107,7 @@ export async function upsertCurrentHealth(event: WorkloadHealthEvaluated) {
     `,
     [
       event.tenantId,
+      event.cloudId,
       event.clusterId,
       event.workloadId,
       event.version,
@@ -112,17 +127,18 @@ export async function upsertCurrentHealth(event: WorkloadHealthEvaluated) {
 export async function listFleet(tenantId: string): Promise<FleetRow[]> {
   const result = await pool.query(
     `
-      SELECT tenant_id, cluster_id, workload_id, version, sequence, state, reason_code, reason,
+      SELECT tenant_id, cloud_id, cluster_id, workload_id, version, sequence, state, reason_code, reason,
         observed_at, evaluated_at, last_seen_at, materialized_at
       FROM current_workload_health
       WHERE tenant_id = $1
-      ORDER BY cluster_id, workload_id
+      ORDER BY cloud_id, cluster_id, workload_id
     `,
     [tenantId],
   );
 
   return result.rows.map((row) => ({
     tenantId: row.tenant_id,
+    cloudId: row.cloud_id,
     clusterId: row.cluster_id,
     workloadId: row.workload_id,
     version: Number(row.version),
@@ -140,7 +156,7 @@ export async function listFleet(tenantId: string): Promise<FleetRow[]> {
 export async function findStaleCandidates(staleThresholdMs: number) {
   const result = await pool.query(
     `
-      SELECT tenant_id, cluster_id, workload_id, version, sequence, observed_at, last_seen_at
+      SELECT tenant_id, cloud_id, cluster_id, workload_id, version, sequence, observed_at, last_seen_at
       FROM current_workload_health
       WHERE state != 'stale'
         AND last_seen_at < now() - ($1::text || ' milliseconds')::interval
@@ -152,6 +168,7 @@ export async function findStaleCandidates(staleThresholdMs: number) {
 
   return result.rows.map((row) => ({
     tenantId: row.tenant_id,
+    cloudId: row.cloud_id,
     clusterId: row.cluster_id,
     workloadId: row.workload_id,
     version: Number(row.version),
@@ -164,7 +181,7 @@ export async function findStaleCandidates(staleThresholdMs: number) {
 export async function listDeliveries(tenantId: string) {
   const result = await pool.query(
     `
-      SELECT job_id, tenant_id, cluster_id, workload_id, health_version, destination_type,
+      SELECT job_id, tenant_id, cloud_id, cluster_id, workload_id, health_version, destination_type,
         destination_target, delivered_at, attempt, status, reason
       FROM notification_deliveries
       WHERE tenant_id = $1
@@ -177,6 +194,7 @@ export async function listDeliveries(tenantId: string) {
   return result.rows.map((row) => ({
     jobId: row.job_id,
     tenantId: row.tenant_id,
+    cloudId: row.cloud_id,
     clusterId: row.cluster_id,
     workloadId: row.workload_id,
     healthVersion: Number(row.health_version),
@@ -192,14 +210,15 @@ export async function recordDelivery(job: NotificationJob, status: "delivered" |
   await pool.query(
     `
       INSERT INTO notification_deliveries (
-        job_id, tenant_id, cluster_id, workload_id, health_version, destination_type,
+        job_id, tenant_id, cloud_id, cluster_id, workload_id, health_version, destination_type,
         destination_target, attempt, status, reason
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
       ON CONFLICT (job_id) DO NOTHING
     `,
     [
       job.jobId,
       job.tenantId,
+      job.cloudId,
       job.clusterId,
       job.workloadId,
       job.healthVersion,

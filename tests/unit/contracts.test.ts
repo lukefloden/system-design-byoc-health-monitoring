@@ -35,7 +35,7 @@ describe("contracts", () => {
   });
 
   test("uses workload-keyed partition identity", () => {
-    expect(workloadKey(observation({ tenantId: "t", clusterId: "c", workloadId: "w" }))).toBe("t/c/w");
+    expect(workloadKey(observation({ tenantId: "t", cloudId: "aws", clusterId: "c", workloadId: "w" }))).toBe("t/aws/c/w");
   });
 });
 
@@ -44,6 +44,7 @@ function observation(overrides: Partial<RawHealthObservation> = {}): RawHealthOb
   return {
     eventId: crypto.randomUUID(),
     tenantId: "tenant-a",
+    cloudId: "aws",
     clusterId: "cluster-1",
     workloadId: "checkout",
     sequence: 1,

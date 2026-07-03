@@ -3,12 +3,15 @@ import { workloadKey, type RawHealthObservation } from "@byoc/contracts";
 const gatewayUrl = process.env.GATEWAY_URL ?? "http://localhost:3001";
 const tenantKeys = parseTenantKeys(process.env.TENANT_API_KEYS ?? "tenant-a:dev-key-a,tenant-b:dev-key-b,noisy:dev-key-noisy");
 const tenantCount = Number(process.env.SIM_TENANTS ?? 2);
-const clusterCount = Number(process.env.SIM_CLUSTERS ?? 1);
-const workloadCount = Number(process.env.SIM_WORKLOADS ?? 3);
+const cloudIds = (process.env.SIM_CLOUDS ?? "aws,gcp,azure").split(",").map((cloud) => cloud.trim()).filter(Boolean);
+const clusterCount = Number(process.env.SIM_CLUSTERS ?? 2);
 const intervalMs = Number(process.env.SIM_HEARTBEAT_MS ?? 2_000);
 const sequences = new Map<string, number>();
+const startedAt = Date.now();
+const workloadProfiles = ["api", "checkout", "billing", "worker", "search"] as const;
+type WorkloadProfile = (typeof workloadProfiles)[number];
 
-console.log(`simulator sending ${tenantCount * clusterCount * workloadCount} workloads every ${intervalMs}ms`);
+console.log(`customer-cloud agent simulator sending ${tenantCount * cloudIds.length * clusterCount * workloadProfiles.length} watched workloads every ${intervalMs}ms`);
 setInterval(sendHeartbeatBatch, intervalMs);
 await sendHeartbeatBatch();
 
@@ -16,9 +19,12 @@ async function sendHeartbeatBatch() {
   const observations: RawHealthObservation[] = [];
   for (let tenant = 0; tenant < tenantCount; tenant += 1) {
     const tenantId = tenant === 0 ? "tenant-a" : "tenant-b";
-    for (let cluster = 1; cluster <= clusterCount; cluster += 1) {
-      for (let workload = 1; workload <= workloadCount; workload += 1) {
-        observations.push(createObservation({ tenantId, clusterId: `cluster-${cluster}`, workloadId: `service-${workload}` }));
+    for (const cloudId of cloudIds) {
+      for (let cluster = 1; cluster <= clusterCount; cluster += 1) {
+        for (const workloadId of workloadProfiles) {
+          const observation = createObservation({ tenantId, cloudId, clusterId: `${cloudId}-cluster-${cluster}`, workloadId });
+          if (observation) observations.push(observation);
+        }
       }
     }
   }
@@ -26,10 +32,13 @@ async function sendHeartbeatBatch() {
   await Promise.all(observations.map((observation) => sendObservation(observation.tenantId, observation)));
 }
 
-function createObservation(base: Pick<RawHealthObservation, "tenantId" | "clusterId" | "workloadId">): RawHealthObservation {
+function createObservation(base: Pick<RawHealthObservation, "tenantId" | "cloudId" | "clusterId" | "workloadId">): RawHealthObservation | undefined {
   const now = new Date().toISOString();
   const key = workloadKey(base);
   const sequence = (sequences.get(key) ?? 0) + 1;
+  const signals = signalsFor(base.workloadId as WorkloadProfile, sequence);
+  if (!signals) return undefined;
+
   sequences.set(key, sequence);
   return {
     eventId: crypto.randomUUID(),
@@ -44,7 +53,39 @@ function createObservation(base: Pick<RawHealthObservation, "tenantId" | "cluste
     probeStatus: "passing",
     errorRate: 0,
     p95LatencyMs: 120,
+    ...signals,
   };
+}
+
+function signalsFor(profile: WorkloadProfile, sequence: number): Partial<RawHealthObservation> | undefined {
+  const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1_000);
+
+  if (profile === "api") {
+    return { readyReplicas: 3, unavailableReplicas: 0, probeStatus: "passing", errorRate: 0.001, p95LatencyMs: 140 };
+  }
+
+  if (profile === "checkout") {
+    return { readyReplicas: 2, unavailableReplicas: 1, probeStatus: "passing", errorRate: 0.01, p95LatencyMs: 450 };
+  }
+
+  if (profile === "billing") {
+    const phase = elapsedSeconds % 36;
+    if (phase < 12) return { readyReplicas: 0, unavailableReplicas: 3, probeStatus: "failing", errorRate: 0.8, p95LatencyMs: 4_000 };
+    if (phase < 24) return { readyReplicas: 1, unavailableReplicas: 2, probeStatus: "passing", errorRate: 0.04, p95LatencyMs: 1_400 };
+    return { readyReplicas: 3, unavailableReplicas: 0, probeStatus: "passing", errorRate: 0.001, p95LatencyMs: 180 };
+  }
+
+  if (profile === "worker") {
+    const phase = elapsedSeconds % 32;
+    if (phase >= 12 && phase < 22) return undefined;
+    return { readyReplicas: 3, unavailableReplicas: 0, probeStatus: "passing", errorRate: 0.002, p95LatencyMs: 220 };
+  }
+
+  if (profile === "search") {
+    if (sequence % 5 === 0) return { readyReplicas: 0, unavailableReplicas: 3, probeStatus: "failing", errorRate: 0.45, p95LatencyMs: 2_500, restartCount: sequence };
+    if (sequence % 2 === 0) return { readyReplicas: 2, unavailableReplicas: 1, probeStatus: "passing", errorRate: 0.03, p95LatencyMs: 1_100, restartCount: sequence };
+    return { readyReplicas: 3, unavailableReplicas: 0, probeStatus: "passing", errorRate: 0.001, p95LatencyMs: 160, restartCount: sequence };
+  }
 }
 
 async function sendObservation(tenantId: string, observation: RawHealthObservation) {

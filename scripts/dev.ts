@@ -7,6 +7,7 @@ const commands: Array<[string, string[]]> = [
   ["web", ["bun", "run", "apps/web/src/index.ts"]],
   ["notification-policy", ["bun", "run", "apps/notification-policy/src/index.ts"]],
   ["notification-worker", ["bun", "run", "apps/notification-worker/src/index.ts"]],
+  ["simulator", ["bun", "run", "apps/simulator/src/index.ts"]],
 ];
 
 const children = commands.map(([name, command]) => {

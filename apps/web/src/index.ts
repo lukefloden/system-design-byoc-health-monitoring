@@ -56,9 +56,11 @@ app.get("/api/fleet/events", (c) => {
 
 app.post("/api/simulator/scenarios/:scenario", async (c) => {
   const scenario = c.req.param("scenario");
-  const body = (await c.req.json().catch(() => ({}))) as { tenantId?: string; workloadId?: string };
+  const body = (await c.req.json().catch(() => ({}))) as { tenantId?: string; cloudId?: string; clusterId?: string; workloadId?: string };
   const tenantId = body.tenantId ?? "tenant-a";
-  const workloadId = body.workloadId ?? "checkout";
+  const cloudId = body.cloudId ?? "aws";
+  const clusterId = body.clusterId ?? `${cloudId}-cluster-1`;
+  const workloadId = body.workloadId ?? "manual-demo";
 
   if (scenario === "stale") {
     return c.json({ scenario, message: "heartbeat paused; stale worker will mark existing workload stale after the threshold" });
@@ -66,13 +68,43 @@ app.post("/api/simulator/scenarios/:scenario", async (c) => {
 
   if (scenario === "noisy") {
     const requests = Array.from({ length: 80 }, (_, index) =>
-      sendObservation("noisy", createObservation({ tenantId: "noisy", workloadId: `batch-${index % 12}` })),
+      sendObservation("noisy", createObservation({ tenantId: "noisy", cloudId: "aws", clusterId: `aws-cluster-${(index % 3) + 1}`, workloadId: `batch-${index % 12}` })),
     );
     const results = await Promise.allSettled(requests);
     return c.json({ scenario, sent: results.filter((result) => result.status === "fulfilled").length, attempted: results.length });
   }
 
-  const observation = createObservation({ tenantId, workloadId, ...signalsForScenario(scenario) });
+  if (scenario === "multi-cloud") {
+    const clouds = ["aws", "gcp", "azure"];
+    const workloads = ["checkout", "api", "billing", "worker"];
+    const observations = clouds.flatMap((nextCloud) =>
+      [1, 2].flatMap((cluster) =>
+        workloads.map((nextWorkload, index) =>
+          createObservation({
+            tenantId,
+            cloudId: nextCloud,
+            clusterId: `${nextCloud}-cluster-${cluster}`,
+            workloadId: nextWorkload,
+            ...(index === 1 && cluster === 2 ? signalsForScenario("degraded") : {}),
+          }),
+        ),
+      ),
+    );
+    await Promise.all(observations.map((observation) => sendObservation(tenantId, observation)));
+    return c.json({ scenario, observations: observations.length });
+  }
+
+  const current = (await listFleet(tenantId)).find(
+    (item) => item.cloudId === cloudId && item.clusterId === clusterId && item.workloadId === workloadId,
+  );
+  const observation = createObservation({
+    tenantId,
+    cloudId,
+    clusterId,
+    workloadId,
+    sequence: current ? current.sequence + 1 : undefined,
+    ...signalsForScenario(scenario),
+  });
   await sendObservation(tenantId, observation);
   return c.json({ scenario, observation });
 });
@@ -140,19 +172,17 @@ function createObservation(overrides: Partial<RawHealthObservation> = {}): RawHe
   const now = new Date().toISOString();
   const base = {
     tenantId: overrides.tenantId ?? "tenant-a",
-    clusterId: overrides.clusterId ?? "cluster-1",
+    cloudId: overrides.cloudId ?? "aws",
+    clusterId: overrides.clusterId ?? `${overrides.cloudId ?? "aws"}-cluster-1`,
     workloadId: overrides.workloadId ?? "checkout",
   };
   const key = workloadKey(base);
-  const sequence = (sequenceByWorkload.get(key) ?? 0) + 1;
+  const sequence = Math.max(overrides.sequence ?? 0, (sequenceByWorkload.get(key) ?? 0) + 1);
   sequenceByWorkload.set(key, sequence);
 
   return {
     eventId: crypto.randomUUID(),
     ...base,
-    sequence,
-    observedAt: now,
-    sentAt: now,
     desiredReplicas: 3,
     readyReplicas: 3,
     unavailableReplicas: 0,
@@ -161,6 +191,9 @@ function createObservation(overrides: Partial<RawHealthObservation> = {}): RawHe
     errorRate: 0,
     p95LatencyMs: 120,
     ...overrides,
+    sequence,
+    observedAt: overrides.observedAt ?? now,
+    sentAt: overrides.sentAt ?? now,
   };
 }
 
@@ -197,6 +230,7 @@ const dashboardHtml = String.raw`<!doctype html>
     th, td { padding: 14px 16px; border-bottom: 1px solid #243044; text-align: left; vertical-align: top; }
     th { color: #94a3b8; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
     .pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 5px 9px; font-weight: 700; font-size: 12px; text-transform: uppercase; }
+    .group-row td { background: #0b1220; color: #bfdbfe; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; font-size: 12px; }
     .healthy { background: #064e3b; color: #9ff0c8; } .degraded { background: #713f12; color: #fde68a; } .down { background: #7f1d1d; color: #fecaca; } .stale { background: #334155; color: #cbd5e1; } .initializing { background: #312e81; color: #c4b5fd; }
     .muted { color: #94a3b8; }
     .connection { font-size: 13px; padding: 8px 12px; border-radius: 999px; border: 1px solid #334155; }
@@ -216,11 +250,15 @@ const dashboardHtml = String.raw`<!doctype html>
 
     <section class="panel toolbar">
       <select id="tenant"><option>tenant-a</option><option>tenant-b</option><option>noisy</option></select>
+      <select id="cloud"><option>aws</option><option>gcp</option><option>azure</option></select>
+      <select id="cluster"><option>cluster-1</option><option>cluster-2</option></select>
+      <select id="workload"><option>manual-demo</option><option>api</option><option>checkout</option><option>billing</option><option>worker</option><option>search</option></select>
       <button data-scenario="healthy">healthy</button>
       <button data-scenario="degraded">degraded</button>
       <button data-scenario="down">down</button>
       <button data-scenario="stale">pause for stale</button>
       <button data-scenario="recovery">recovery</button>
+      <button data-scenario="multi-cloud">seed multi-cloud fleet</button>
       <button data-scenario="noisy">noisy tenant burst</button>
       <span class="muted">latest latency: <strong id="latency">n/a</strong></span>
     </section>
@@ -242,7 +280,7 @@ const dashboardHtml = String.raw`<!doctype html>
         await fetch("/api/simulator/scenarios/" + button.dataset.scenario, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ tenantId: tenant.value })
+          body: JSON.stringify({ tenantId: tenant.value, cloudId: cloud.value, clusterId: cloud.value + "-" + cluster.value, workloadId: workload.value })
         }).catch((error) => alert(error.message));
         button.disabled = false;
         setTimeout(loadNotifications, 800);
@@ -262,7 +300,7 @@ const dashboardHtml = String.raw`<!doctype html>
     async function loadNotifications() {
       const response = await fetch("/api/notifications?tenantId=" + tenant.value);
       const snapshot = await response.json();
-      notifications.innerHTML = snapshot.deliveries.map((item) => "<tr><td><strong>" + item.workloadId + "</strong><br><span class=\"muted\">" + item.reason + "<br>" + new Date(item.deliveredAt).toLocaleTimeString() + "</span></td></tr>").join("") || "<tr><td class=\"muted\">no deliveries yet</td></tr>";
+      notifications.innerHTML = snapshot.deliveries.map((item) => "<tr><td><strong>" + item.cloudId + " / " + item.clusterId + " / " + item.workloadId + "</strong><br><span class=\"muted\">" + item.reason + "<br>" + new Date(item.deliveredAt).toLocaleTimeString() + "</span></td></tr>").join("") || "<tr><td class=\"muted\">no deliveries yet</td></tr>";
     }
 
     function connect() {
@@ -285,10 +323,16 @@ const dashboardHtml = String.raw`<!doctype html>
     function render() {
       const items = Array.from(byWorkload.values());
       summary.innerHTML = states.map((state) => "<div class=\"panel stat\"><span class=\"muted\">" + state + "</span><strong>" + items.filter((item) => item.state === state).length + "</strong></div>").join("");
-      workloads.innerHTML = items.map((item) => "<tr><td><strong>" + item.workloadId + "</strong><br><span class=\"muted\">" + item.clusterId + "</span></td><td><span class=\"pill " + item.state + "\">" + item.state + "</span></td><td>" + item.reason + "</td><td>" + freshness(item) + "</td><td>" + item.version + "</td></tr>").join("") || "<tr><td colspan=\"5\" class=\"muted\">No workloads yet. Run a scenario.</td></tr>";
+      let currentGroup = "";
+      workloads.innerHTML = items.map((item) => {
+        const group = item.cloudId + " / " + item.clusterId;
+        const heading = group === currentGroup ? "" : "<tr class=\"group-row\"><td colspan=\"5\">" + group + "</td></tr>";
+        currentGroup = group;
+        return heading + "<tr><td><strong>" + item.workloadId + "</strong><br><span class=\"muted\">" + item.tenantId + "</span></td><td><span class=\"pill " + item.state + "\">" + item.state + "</span></td><td>" + item.reason + "</td><td>" + freshness(item) + "</td><td>" + item.version + "</td></tr>";
+      }).join("") || "<tr><td colspan=\"5\" class=\"muted\">No workloads yet. Run a scenario.</td></tr>";
     }
 
-    function key(item) { return item.tenantId + "/" + item.clusterId + "/" + item.workloadId; }
+    function key(item) { return item.tenantId + "/" + item.cloudId + "/" + item.clusterId + "/" + item.workloadId; }
     function freshness(item) { return Math.max(0, ((Date.now() - Date.parse(item.lastSeenAt)) / 1000)).toFixed(1) + "s ago"; }
     setInterval(render, 1000);
     connect(); loadSnapshot(); loadNotifications();

@@ -9,6 +9,7 @@ const isoDate = z.string().datetime();
 export const rawHealthObservationSchema = z.object({
   eventId: z.string().uuid(),
   tenantId: boundedId,
+  cloudId: boundedId,
   clusterId: boundedId,
   workloadId: boundedId,
   sequence: z.number().int().nonnegative().safe(),
@@ -40,6 +41,7 @@ export const workloadHealthEvaluatedSchema = z.object({
   eventId: z.string().uuid(),
   sourceEventId: z.string().uuid(),
   tenantId: boundedId,
+  cloudId: boundedId,
   clusterId: boundedId,
   workloadId: boundedId,
   sequence: z.number().int().nonnegative().safe(),
@@ -57,6 +59,7 @@ export type WorkloadHealthEvaluated = z.infer<typeof workloadHealthEvaluatedSche
 export const notificationJobSchema = z.object({
   jobId: z.string().min(1).max(180),
   tenantId: boundedId,
+  cloudId: boundedId,
   clusterId: boundedId,
   workloadId: boundedId,
   healthVersion: z.number().int().nonnegative().safe(),
@@ -88,8 +91,8 @@ export const defaultHealthThresholds: HealthThresholds = {
   warningRestarts: 5,
 };
 
-export function workloadKey(input: Pick<RawHealthObservation, "tenantId" | "clusterId" | "workloadId">) {
-  return `${input.tenantId}/${input.clusterId}/${input.workloadId}`;
+export function workloadKey(input: Pick<RawHealthObservation, "tenantId" | "cloudId" | "clusterId" | "workloadId">) {
+  return `${input.tenantId}/${input.cloudId}/${input.clusterId}/${input.workloadId}`;
 }
 
 export function evaluateObservation(
@@ -103,6 +106,7 @@ export function evaluateObservation(
     eventId: crypto.randomUUID(),
     sourceEventId: observation.eventId,
     tenantId: observation.tenantId,
+    cloudId: observation.cloudId,
     clusterId: observation.clusterId,
     workloadId: observation.workloadId,
     sequence: observation.sequence,
@@ -118,7 +122,7 @@ export function evaluateObservation(
 }
 
 export function createStaleEvent(
-  current: Pick<WorkloadHealthEvaluated, "tenantId" | "clusterId" | "workloadId" | "sequence" | "version" | "observedAt" | "lastSeenAt">,
+  current: Pick<WorkloadHealthEvaluated, "tenantId" | "cloudId" | "clusterId" | "workloadId" | "sequence" | "version" | "observedAt" | "lastSeenAt">,
   now = new Date(),
 ): WorkloadHealthEvaluated {
   const seconds = Math.max(0, (now.getTime() - Date.parse(current.lastSeenAt)) / 1_000).toFixed(1);
@@ -127,6 +131,7 @@ export function createStaleEvent(
     eventId: crypto.randomUUID(),
     sourceEventId: crypto.randomUUID(),
     tenantId: current.tenantId,
+    cloudId: current.cloudId,
     clusterId: current.clusterId,
     workloadId: current.workloadId,
     sequence: current.sequence,

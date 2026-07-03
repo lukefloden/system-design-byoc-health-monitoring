@@ -5,6 +5,7 @@ Runnable exploration of a multi-tenant health-monitoring control plane for workl
 The project will demonstrate:
 
 - Workload-keyed Kafka partitioning and evaluator consumer groups.
+- Vendor fleet view across multiple clouds, clusters, and workloads.
 - Health states designed for application developers.
 - Explicit stale-data handling.
 - PostgreSQL current-state materialization.
@@ -70,7 +71,7 @@ bun run db:migrate
 bun run dev
 ```
 
-Open <http://localhost:3000>, then use the dashboard scenario buttons.
+Open <http://localhost:3000>. `bun run dev` starts the control plane and a customer-cloud agent simulator that continuously reports example workloads across AWS, GCP, and Azure clusters.
 
 Useful commands:
 
@@ -90,12 +91,17 @@ The `dev` script starts:
 - materializer plus stale worker
 - notification policy consumer
 - fake notification worker
+- customer-cloud agent simulator
 
-Optional continuous baseline traffic:
+The simulator behaves like the customer-side controller from the architecture diagram:
 
-```bash
-bun run apps/simulator/src/index.ts
-```
+- `api` stays healthy
+- `checkout` stays degraded
+- `billing` cycles down → degraded → healthy
+- `worker` pauses reports long enough to become stale, then recovers
+- `search` flaps between healthy, degraded, and down
+
+For Railway, deploy the simulator as its own service with the same `GATEWAY_URL` and `TENANT_API_KEYS` environment variables. It represents customer-side agents/controllers running in customer clouds and sending heartbeats through the ingest gateway.
 
 ## Core health states
 

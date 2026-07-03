@@ -15,8 +15,8 @@ await consumer.run({
     const previous = await pool.query(
       `SELECT last_health_version, last_state, last_notified_at, flap_count
        FROM notification_state
-       WHERE tenant_id = $1 AND cluster_id = $2 AND workload_id = $3`,
-      [event.tenantId, event.clusterId, event.workloadId],
+       WHERE tenant_id = $1 AND cloud_id = $2 AND cluster_id = $3 AND workload_id = $4`,
+      [event.tenantId, event.cloudId, event.clusterId, event.workloadId],
     );
 
     const previousRow = previous.rows[0] as
@@ -33,9 +33,9 @@ await consumer.run({
     await pool.query(
       `
         INSERT INTO notification_state (
-          tenant_id, cluster_id, workload_id, last_health_version, last_state, last_notified_at, flap_count, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, now())
-        ON CONFLICT (tenant_id, cluster_id, workload_id) DO UPDATE SET
+          tenant_id, cloud_id, cluster_id, workload_id, last_health_version, last_state, last_notified_at, flap_count, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+        ON CONFLICT (tenant_id, cloud_id, cluster_id, workload_id) DO UPDATE SET
           last_health_version = EXCLUDED.last_health_version,
           last_state = EXCLUDED.last_state,
           last_notified_at = COALESCE(EXCLUDED.last_notified_at, notification_state.last_notified_at),
@@ -44,6 +44,7 @@ await consumer.run({
       `,
       [
         event.tenantId,
+        event.cloudId,
         event.clusterId,
         event.workloadId,
         event.version,
@@ -58,6 +59,7 @@ await consumer.run({
     const job = notificationJobSchema.parse({
       jobId: `${workloadKey(event)}:${event.version}:fake:dashboard-log`,
       tenantId: event.tenantId,
+      cloudId: event.cloudId,
       clusterId: event.clusterId,
       workloadId: event.workloadId,
       healthVersion: event.version,

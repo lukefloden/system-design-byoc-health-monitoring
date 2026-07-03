@@ -89,7 +89,8 @@ export function createObservation(overrides: Partial<RawHealthObservation> = {})
   return {
     eventId: crypto.randomUUID(),
     tenantId: "tenant-a",
-    clusterId: "cluster-1",
+    cloudId: "aws",
+    clusterId: "aws-cluster-1",
     workloadId: "checkout",
     sequence: 1,
     observedAt: now,
