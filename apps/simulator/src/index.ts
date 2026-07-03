@@ -10,8 +10,7 @@ const tenantCount = Number(process.env.SIM_TENANTS ?? 2);
 const cloudIds = (process.env.SIM_CLOUDS ?? "aws,gcp,azure").split(",").map((cloud) => cloud.trim()).filter(Boolean);
 const clusterCount = Number(process.env.SIM_CLUSTERS ?? 2);
 const intervalMs = Number(process.env.SIM_HEARTBEAT_MS ?? 2_000);
-const sequencesPath = new URL("../sequences.json", import.meta.url);
-const sequences = await loadSequences();
+const sequences = await seedSequencesFromDatabase();
 const startedAt = Date.now();
 let enabled = process.env.SIMULATOR_ENABLED === "true";
 const workloadProfiles = ["api", "checkout", "billing", "worker", "search"] as const;
@@ -31,7 +30,7 @@ const simulatorPort = Number(process.env.SIMULATOR_PORT ?? 3002);
 Bun.serve({ fetch: app.fetch, port: simulatorPort });
 
 console.log(`customer-cloud agent simulator watching ${tenantCount * cloudIds.length * clusterCount * workloadProfiles.length} workloads every ${intervalMs}ms`);
-console.log(`simulator seeded ${sequences.size} workload sequence counters from disk and database`);
+console.log(`simulator seeded ${sequences.size} workload sequence counters from database`);
 console.log(`simulator control listening on http://localhost:${simulatorPort}; enabled=${enabled}`);
 setInterval(() => {
   if (enabled) void sendHeartbeatBatch().catch((error) => console.error("simulator heartbeat failed", error));
@@ -52,7 +51,6 @@ async function sendHeartbeatBatch() {
   }
 
   await Promise.all(observations.map((observation) => sendObservation(observation.tenantId, observation)));
-  await Bun.write(sequencesPath, JSON.stringify(Object.fromEntries(sequences), null, 2));
 }
 
 function createObservation(base: Pick<RawHealthObservation, "tenantId" | "cloudId" | "clusterId" | "workloadId">): RawHealthObservation | undefined {
@@ -150,15 +148,15 @@ function simulatorStatus() {
   };
 }
 
-async function loadSequences() {
-  const sequences = new Map<string, number>(Object.entries(await Bun.file(sequencesPath).json().catch(() => ({}))));
+async function seedSequencesFromDatabase() {
+  const sequences = new Map<string, number>();
   const tenantIds = Array.from({ length: tenantCount }, (_, index) => (index === 0 ? "tenant-a" : "tenant-b"));
   for (const tenantId of tenantIds) {
     try {
       const workloads = await listFleet(tenantId);
       for (const workload of workloads) {
         const key = workloadKey(workload);
-        sequences.set(key, Math.max(sequences.get(key) ?? 0, workload.sequence));
+        sequences.set(key, workload.sequence);
       }
     } catch (error) {
       console.warn(`simulator could not seed sequences for ${tenantId}`, error instanceof Error ? error.message : error);
