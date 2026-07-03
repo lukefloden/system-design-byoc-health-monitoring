@@ -241,6 +241,8 @@ function signalsForScenario(scenario: string): Partial<RawHealthObservation> {
   return {};
 }
 
+const staleThresholdMs = Number(process.env.STALE_THRESHOLD_MS ?? 4500);
+
 const dashboardHtml = String.raw`<!doctype html>
 <html lang="en">
 <head>
@@ -349,6 +351,7 @@ const dashboardHtml = String.raw`<!doctype html>
     </section>
   </main>
   <script>
+    const staleThresholdMs = ${staleThresholdMs};
     const states = ["healthy", "degraded", "down", "stale", "initializing"];
     const byWorkload = new Map();
     const events = [];
@@ -464,16 +467,16 @@ const dashboardHtml = String.raw`<!doctype html>
       matrix.innerHTML = html || "<div class=\"cell corner\">waiting for telemetry</div>";
       matrix.querySelectorAll("[data-key]").forEach((cell) => cell.addEventListener("mouseenter", () => inspect(byWorkload.get(cell.dataset.key))));
       eventCount.textContent = events.length + " events";
-      eventLog.innerHTML = events.map((event) => "<div class=\"log-line\"><span>" + new Date(event.at).toLocaleTimeString() + "</span><span class=\"tag " + event.state + "\">" + event.state + "</span><span>" + event.cloudId + "/" + event.clusterId + "/" + event.workloadId + " v" + event.version + " - " + event.reason + "</span></div>").join("");
+      eventLog.innerHTML = events.map((event) => "<div class=\"log-line\"><span>" + new Date(event.at).toLocaleTimeString() + "</span><span class=\"tag " + event.state + "\">" + event.state + "</span><span>" + event.cloudId + "/" + event.clusterId + "/" + event.workloadId + " - " + event.reason + "</span></div>").join("");
     }
 
     function cellHtml(item) {
-      return "<div class=\"cell state-" + item.state + "\" data-key=\"" + key(item) + "\" title=\"" + item.reason.replaceAll("\"", "'") + "\"><strong>" + item.state + "</strong><small>v" + item.version + " / " + freshness(item) + "</small><span class=\"spark\"></span></div>";
+      return "<div class=\"cell state-" + item.state + "\" data-key=\"" + key(item) + "\" title=\"" + item.reason.replaceAll("\"", "'") + "\"><strong>" + item.state + "</strong><small>" + telemetryLabel(item) + "</small><span class=\"spark\"></span></div>";
     }
 
     function inspect(item) {
       if (!item) return;
-      inspector.innerHTML = "<strong>" + item.cloudId + " / " + item.clusterId + " / " + item.workloadId + "</strong><br><span class=\"tag " + item.state + "\">" + item.state + "</span> <span class=\"muted\">version " + item.version + "</span><br>" + item.reason + "<br><span class=\"muted\">last seen " + freshness(item) + " / observed " + new Date(item.observedAt).toLocaleTimeString() + "</span>";
+      inspector.innerHTML = "<strong>" + item.cloudId + " / " + item.clusterId + " / " + item.workloadId + "</strong><br><span class=\"tag " + item.state + "\">" + item.state + "</span> <span class=\"muted\">" + telemetryLabel(item) + "</span><br>" + item.reason + "<br><span class=\"muted\">observed " + new Date(item.observedAt).toLocaleTimeString() + "</span>";
     }
 
     function addEvent(event) {
@@ -482,7 +485,12 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     function key(item) { return item.tenantId + "/" + item.cloudId + "/" + item.clusterId + "/" + item.workloadId; }
-    function freshness(item) { return Math.max(0, ((Date.now() - Date.parse(item.lastSeenAt)) / 1000)).toFixed(1) + "s ago"; }
+    function telemetryLabel(item) {
+      if (item.state === "stale") return "stale";
+      const ageMs = Date.now() - Date.parse(item.lastSeenAt);
+      if (ageMs <= staleThresholdMs) return "live";
+      return Math.max(0, Math.round(ageMs / 1000)) + "s ago";
+    }
     setInterval(render, 1000);
     setInterval(loadSimulationStatus, 10_000);
     connect(); loadSnapshot(); loadSimulationStatus();
