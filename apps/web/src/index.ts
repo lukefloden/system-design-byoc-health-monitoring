@@ -271,12 +271,26 @@ const dashboardHtml = String.raw`<!doctype html>
     .sim-toggle { font-size: 13px; padding: 10px 18px; border-width: 2px; font-weight: 800; }
     .sim-toggle.on { border-color: var(--green); color: var(--green); background: rgb(99 255 143 / 8%); box-shadow: inset 0 0 24px rgb(99 255 143 / 12%), 0 0 18px rgb(99 255 143 / 8%); }
     .sim-toggle.off { border-color: var(--amber); color: var(--amber); background: rgb(255 207 90 / 6%); }
+    .seg-control { display: inline-flex; border: 1px solid #33402a; border-radius: 2px; overflow: hidden; background: #0a0f08; }
+    .seg-option { border: 0; border-radius: 0; padding: 6px 12px; background: transparent; color: #8a9a82; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+    .seg-option + .seg-option { border-left: 1px solid #33402a; }
+    .seg-option:hover:not(.active):not(:disabled) { background: #142013; color: #dcebd4; }
+    .seg-option.active { background: rgb(99 255 143 / 12%); color: var(--green); box-shadow: inset 0 0 18px rgb(99 255 143 / 10%); }
+    .seg-option.active-warn { background: rgb(255 207 90 / 10%); color: var(--amber); box-shadow: inset 0 0 18px rgb(255 207 90 / 8%); }
+    .seg-option:disabled { opacity: .45; cursor: not-allowed; }
     .summary { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 8px; margin-bottom: 14px; }
     .stat { padding: 12px; border-left: 3px solid var(--line); }
     .stat strong { display: block; font-size: 34px; line-height: 1; margin-top: 4px; }
     .stat.healthy { border-color: var(--green); } .stat.degraded { border-color: var(--amber); } .stat.down { border-color: var(--red); } .stat.stale { border-color: var(--gray); } .stat.initializing { border-color: var(--violet); }
     .workspace { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(360px, .75fr); gap: 14px; align-items: stretch; }
     .section-head { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: .12em; font-size: 12px; color: #b9c7b2; }
+    .section-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+    .log { height: calc(100vh - 244px); min-height: 506px; overflow: auto; padding: 10px 0; background: #050704; }
+    .log-line { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 4px 12px; padding: 8px 12px; border-bottom: 1px solid rgb(99 255 143 / 8%); font-size: 12px; line-height: 1.35; }
+    .log-time { color: #8a9a82; white-space: nowrap; }
+    .log-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .log-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+    .log-detail { color: #dcebd4; word-break: break-word; }
     .matrix-wrap { overflow: auto; max-height: calc(100vh - 310px); min-height: 440px; }
     .matrix { display: grid; gap: 7px; padding: 14px; min-width: 760px; }
     .cell { min-height: 58px; border: 1px solid #26321f; background: #0a0f08; border-radius: 2px; padding: 8px; position: relative; overflow: hidden; transition: transform .12s ease, border-color .12s ease, filter .12s ease; }
@@ -293,10 +307,10 @@ const dashboardHtml = String.raw`<!doctype html>
     .state-stale { background: linear-gradient(135deg, rgb(116 128 111 / 26%), rgb(17 20 16 / 90%)); border-color: rgb(116 128 111 / 75%); filter: grayscale(.4); }
     .state-initializing { background: linear-gradient(135deg, rgb(185 156 255 / 30%), rgb(31 22 54 / 90%)); border-color: rgb(185 156 255 / 80%); }
     .empty { opacity: .24; background: repeating-linear-gradient(135deg, #11170f, #11170f 6px, #0b1009 6px, #0b1009 12px); }
-    .log { height: calc(100vh - 244px); min-height: 506px; overflow: auto; padding: 10px 0; background: #050704; }
-    .log-line { display: grid; grid-template-columns: 74px 86px 1fr; gap: 8px; padding: 7px 12px; border-bottom: 1px solid rgb(99 255 143 / 8%); font-size: 12px; line-height: 1.35; }
     .log-line:hover { background: rgb(99 255 143 / 6%); }
     .tag { text-transform: uppercase; font-weight: 800; }
+    .tag.from { color: #8a9a82; font-weight: 600; }
+    .tag.arrow { color: #5f6b59; font-weight: 400; }
     .tag.healthy { color: var(--green); } .tag.degraded { color: var(--amber); } .tag.down { color: var(--red); } .tag.stale { color: var(--gray); } .tag.initializing { color: var(--violet); }
     .inspector { padding: 12px 14px; border-top: 1px solid var(--line); min-height: 92px; color: #dcebd4; }
     @keyframes alarm { from { box-shadow: inset 0 0 18px rgb(255 77 77 / 14%); } to { box-shadow: inset 0 0 34px rgb(255 77 77 / 30%), 0 0 18px rgb(255 77 77 / 18%); } }
@@ -318,7 +332,10 @@ const dashboardHtml = String.raw`<!doctype html>
         <strong>Customer-cloud telemetry</strong>
         <span class="muted">Continuous agent simulation</span>
       </div>
-      <button class="sim-toggle off" id="simulationToggle" type="button">start simulation</button>
+      <div class="seg-control" id="simulationControl" role="group" aria-label="Simulation">
+        <button class="seg-option" id="simulationStart" type="button">start</button>
+        <button class="seg-option active-warn" id="simulationStop" type="button">stop</button>
+      </div>
     </section>
 
     <section class="panel toolbar">
@@ -344,7 +361,7 @@ const dashboardHtml = String.raw`<!doctype html>
         <div class="inspector" id="inspector">Hover a cell for workload details.</div>
       </div>
       <div class="panel">
-        <div class="section-head"><span>event stream</span><span id="eventCount">0 events</span></div>
+        <div class="section-head"><span>event stream</span><div class="section-actions"><div class="seg-control" id="logModeControl" role="group" aria-label="Event stream view"><button class="seg-option active" id="logModeChanges" type="button">changes</button><button class="seg-option" id="logModeRaw" type="button">raw</button></div><span id="eventCount">0 changes</span></div></div>
         <div class="log" id="eventLog"></div>
       </div>
     </section>
@@ -353,17 +370,27 @@ const dashboardHtml = String.raw`<!doctype html>
     const staleThresholdMs = ${staleThresholdMs};
     const states = ["healthy", "degraded", "down", "stale", "initializing"];
     const byWorkload = new Map();
-    const events = [];
+    const changeEvents = [];
+    const rawEvents = [];
     let simulationEnabled = false;
+    let showRawLog = false;
+    let simulationBusy = false;
     let source;
     let snapshotLoaded = false;
     let snapshotRequest = 0;
 
-    simulationToggle.addEventListener("click", async () => {
-      simulationToggle.disabled = true;
-      await setSimulation(!simulationEnabled);
-      simulationToggle.disabled = false;
-    });
+    logModeChanges.addEventListener("click", () => setLogMode(false));
+    logModeRaw.addEventListener("click", () => setLogMode(true));
+
+    function setLogMode(raw) {
+      showRawLog = raw === true;
+      logModeChanges.classList.toggle("active", !showRawLog);
+      logModeRaw.classList.toggle("active", showRawLog);
+      render();
+    }
+
+    simulationStart.addEventListener("click", () => void setSimulation(true));
+    simulationStop.addEventListener("click", () => void setSimulation(false));
 
     document.querySelectorAll("button[data-scenario]").forEach((button) => {
       button.addEventListener("click", async () => {
@@ -377,7 +404,7 @@ const dashboardHtml = String.raw`<!doctype html>
       });
     });
 
-    tenant.addEventListener("change", () => { snapshotRequest = 0; connect(); void loadSnapshot(); });
+    tenant.addEventListener("change", () => { snapshotRequest = 0; changeEvents.length = 0; rawEvents.length = 0; connect(); void loadSnapshot(); });
 
     async function loadSimulationStatus() {
       try {
@@ -389,6 +416,10 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     async function setSimulation(enabled) {
+      if (simulationBusy || simulationEnabled === enabled) return;
+      simulationBusy = true;
+      simulationStart.disabled = true;
+      simulationStop.disabled = true;
       try {
         const status = await fetch("/api/simulator/control", {
           method: "POST",
@@ -396,21 +427,28 @@ const dashboardHtml = String.raw`<!doctype html>
           body: JSON.stringify({ enabled })
         }).then((response) => response.json());
         updateSimulationStatus(status);
-        addEvent({ state: status.enabled ? "healthy" : "stale", workloadId: "simulator", reason: status.enabled ? "simulation telemetry enabled" : "simulation telemetry paused", cloudId: "control", clusterId: "runtime", version: 0, lastSeenAt: new Date().toISOString() });
+        addEvent({ state: status.enabled ? "healthy" : "stale", workloadId: "simulator", reason: status.enabled ? "simulation telemetry enabled" : "simulation telemetry paused", cloudId: "control", clusterId: "runtime", version: 0, lastSeenAt: new Date().toISOString(), control: true });
         render();
       } catch {
         updateSimulationStatus({ enabled: false, unavailable: true, error: "Check SIMULATOR_URL" });
+      } finally {
+        simulationBusy = false;
+        simulationStart.disabled = false;
+        simulationStop.disabled = false;
       }
     }
 
     function updateSimulationStatus(status) {
       simulationEnabled = status.enabled === true;
-      simulationToggle.classList.toggle("on", simulationEnabled);
-      simulationToggle.classList.toggle("off", !simulationEnabled);
       simulationCta.classList.toggle("on", simulationEnabled);
-      const errorHint = status.error ? " (" + status.error + ")" : "";
-      simulationToggle.textContent = status.unavailable ? "simulator unreachable" : simulationEnabled ? "stop simulation" : "start simulation";
-      simulationToggle.title = status.unavailable ? "Check SIMULATOR_URL env on web service. Error: " + (status.error || "connection refused") : simulationEnabled ? "Stop continuous customer-cloud telemetry" : "Start continuous customer-cloud telemetry";
+      simulationStart.classList.toggle("active", simulationEnabled);
+      simulationStart.classList.toggle("active-warn", false);
+      simulationStop.classList.toggle("active-warn", !simulationEnabled);
+      simulationStop.classList.toggle("active", false);
+      const unavailable = status.unavailable === true;
+      simulationStart.disabled = unavailable || simulationBusy;
+      simulationStop.disabled = unavailable || simulationBusy;
+      simulationControl.title = unavailable ? "Check SIMULATOR_URL env on web service. Error: " + (status.error || "connection refused") : simulationEnabled ? "Simulation is running" : "Simulation is stopped";
     }
 
     async function loadSnapshot() {
@@ -420,7 +458,7 @@ const dashboardHtml = String.raw`<!doctype html>
       if (requestId !== snapshotRequest) return;
       byWorkload.clear();
       snapshot.workloads.forEach((item) => byWorkload.set(key(item), item));
-      addEvent({ state: "initializing", workloadId: "snapshot", reason: "loaded " + snapshot.workloads.length + " workloads for " + tenant.value, cloudId: "control", clusterId: "fleet", version: 0, lastSeenAt: snapshot.serverTime });
+      addEvent({ state: "initializing", workloadId: "snapshot", reason: "loaded " + snapshot.workloads.length + " workloads for " + tenant.value, cloudId: "control", clusterId: "fleet", version: 0, lastSeenAt: snapshot.serverTime, control: true });
       render();
     }
 
@@ -441,7 +479,9 @@ const dashboardHtml = String.raw`<!doctype html>
         const applied = !existing || event.version > existing.version;
         if (applied) byWorkload.set(key(event), event);
         if (applied) {
-          addEvent(event);
+          const fromState = existing?.state;
+          const isChange = !existing || fromState !== event.state;
+          addEvent({ ...event, fromState, isChange });
           if (event.gatewayReceivedAt) latency.textContent = (Date.now() - Date.parse(event.gatewayReceivedAt)) + " ms";
         }
         render();
@@ -465,8 +505,14 @@ const dashboardHtml = String.raw`<!doctype html>
       }
       matrix.innerHTML = html || "<div class=\"cell corner\">waiting for telemetry</div>";
       matrix.querySelectorAll("[data-key]").forEach((cell) => cell.addEventListener("mouseenter", () => inspect(byWorkload.get(cell.dataset.key))));
-      eventCount.textContent = events.length + " events";
-      eventLog.innerHTML = events.map((event) => "<div class=\"log-line\"><span>" + new Date(event.at).toLocaleTimeString() + "</span><span class=\"tag " + event.state + "\">" + event.state + "</span><span>" + event.cloudId + "/" + event.clusterId + "/" + event.workloadId + " - " + event.reason + "</span></div>").join("");
+      const visibleEvents = showRawLog ? rawEvents : changeEvents;
+      eventCount.textContent = visibleEvents.length + (showRawLog ? " events" : " changes");
+      eventLog.innerHTML = visibleEvents.map((event) => {
+        const tag = event.fromState && event.fromState !== event.state
+          ? "<div class=\"log-tags\"><span class=\"tag from\">" + event.fromState + "</span><span class=\"tag arrow\">→</span><span class=\"tag " + event.state + "\">" + event.state + "</span></div>"
+          : "<div class=\"log-tags\"><span class=\"tag " + event.state + "\">" + event.state + "</span></div>";
+        return "<div class=\"log-line\"><span class=\"log-time\">" + new Date(event.at).toLocaleTimeString() + "</span><div class=\"log-main\">" + tag + "<div class=\"log-detail\">" + event.cloudId + "/" + event.clusterId + "/" + event.workloadId + " - " + event.reason + "</div></div></div>";
+      }).join("");
     }
 
     function cellHtml(item) {
@@ -479,8 +525,24 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     function addEvent(event) {
-      events.unshift({ at: new Date().toISOString(), state: event.state, cloudId: event.cloudId, clusterId: event.clusterId, workloadId: event.workloadId, version: event.version, reason: event.reason });
-      if (events.length > 160) events.pop();
+      const entry = {
+        at: new Date().toISOString(),
+        state: event.state,
+        fromState: event.fromState,
+        isChange: event.isChange === true,
+        control: event.control === true,
+        cloudId: event.cloudId,
+        clusterId: event.clusterId,
+        workloadId: event.workloadId,
+        version: event.version,
+        reason: event.reason,
+      };
+      rawEvents.unshift(entry);
+      if (rawEvents.length > 160) rawEvents.pop();
+      if (entry.isChange || entry.control) {
+        changeEvents.unshift(entry);
+        if (changeEvents.length > 160) changeEvents.pop();
+      }
     }
 
     function key(item) { return item.tenantId + "/" + item.cloudId + "/" + item.clusterId + "/" + item.workloadId; }

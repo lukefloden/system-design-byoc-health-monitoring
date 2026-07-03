@@ -8,6 +8,6 @@ playwright-report
 test-results
 .DS_Store
 *.png
-!screenshots/*.png
+screenshots/
 *.log
 .playwright-mcp/

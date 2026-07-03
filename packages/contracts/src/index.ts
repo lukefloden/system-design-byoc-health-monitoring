@@ -95,6 +95,15 @@ export function workloadKey(input: Pick<RawHealthObservation, "tenantId" | "clou
   return `${input.tenantId}/${input.cloudId}/${input.clusterId}/${input.workloadId}`;
 }
 
+export function isMeaningfulTransition(from: HealthState, to: HealthState) {
+  if (from === to) return false;
+  if (from === "healthy" && to === "degraded") return true;
+  if ((from === "healthy" || from === "degraded") && to === "down") return true;
+  if (to === "stale" && from !== "initializing") return true;
+  if ((from === "degraded" || from === "down" || from === "stale") && to === "healthy") return true;
+  return false;
+}
+
 export function evaluateObservation(
   observation: GatewayObservation,
   thresholds: HealthThresholds = defaultHealthThresholds,
