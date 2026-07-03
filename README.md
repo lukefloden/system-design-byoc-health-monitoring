@@ -5,6 +5,7 @@ Runnable exploration of a multi-tenant health-monitoring control plane for workl
 The project will demonstrate:
 
 - Workload-keyed Kafka partitioning and evaluator consumer groups.
+- Vendor fleet view across multiple clouds, clusters, and workloads.
 - Health states designed for application developers.
 - Explicit stale-data handling.
 - PostgreSQL current-state materialization.
@@ -47,7 +48,7 @@ Kafka is the durable event stream. PostgreSQL stores the current workload projec
 
 ## Status
 
-Planning and infrastructure setup. Application implementation has not started.
+Runnable local tracer slice. The project includes the gateway, evaluator, materializer/stale worker, Fleet API, SSE dashboard, simulator controls, notification policy, fake notification worker, local Redpanda/PostgreSQL Compose file, and core unit tests.
 
 See [the build handoff](docs/BUILD_HANDOFF.md) for event contracts, health semantics, service boundaries, implementation order, Railway context, and acceptance tests.
 
@@ -60,6 +61,48 @@ See [the build handoff](docs/BUILD_HANDOFF.md) for event contracts, health seman
 - Docker Compose for local infrastructure
 - Railway for hosted integration testing
 
+## Local Run
+
+```bash
+bun install
+bun run infra:up
+bun run topics:create
+bun run db:migrate
+bun run dev
+```
+
+Open <http://localhost:3000>. `bun run dev` starts the control plane and a customer-cloud agent simulator that continuously reports example workloads across AWS, GCP, and Azure clusters.
+
+Useful commands:
+
+```bash
+bun run scenario degraded tenant-a
+bun run scenario down tenant-a
+bun run scenario recovery tenant-a
+bun run test
+bun run check
+```
+
+The `dev` script starts:
+
+- `gateway` on port `3001`
+- `web` on port `3000`
+- evaluator consumer group
+- materializer plus stale worker
+- notification policy consumer
+- fake notification worker
+- customer-cloud agent simulator
+
+The simulator behaves like the customer-side controller from the architecture diagram:
+
+- `api` stays healthy
+- `checkout` stays degraded
+- `billing` cycles down → degraded → healthy
+- `worker` pauses reports long enough to become stale, then recovers
+- `search` flaps between healthy, degraded, and down
+
+For Railway, deploy the simulator as its own service with the same `GATEWAY_URL` and `TENANT_API_KEYS` environment variables. It represents customer-side agents/controllers running in customer clouds and sending heartbeats through the ingest gateway.
+
 ## Core health states
 
 - `initializing`
@@ -69,4 +112,3 @@ See [the build handoff](docs/BUILD_HANDOFF.md) for event contracts, health seman
 - `stale`
 
 `stale` means the control plane cannot currently verify workload health. It must remain distinct from both `down` and initial UI loading.
-
