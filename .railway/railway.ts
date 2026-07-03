@@ -1,0 +1,108 @@
+import { defineRailway, group, image, postgres, project, service, volume } from "railway/iac";
+
+export default defineRailway(() => {
+  const db = postgres("postgres");
+  const kafkaData = volume("kafka-data", { region: "us-west2", sizeMB: 2048 });
+
+  const kafka = service("kafka", {
+    source: image("apache/kafka:3.7.0"),
+    env: {
+      KAFKA_NODE_ID: "1",
+      KAFKA_PROCESS_ROLES: "broker,controller",
+      KAFKA_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093",
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka.railway.internal:9092",
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER",
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT",
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093",
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1",
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true",
+    },
+    volumeMounts: {
+      "/tmp/kraft-combined-logs": kafkaData,
+    },
+  });
+
+  const commonEnv = {
+    DATABASE_URL: db.env.DATABASE_URL,
+    KAFKA_BROKERS: "kafka.railway.internal:9092",
+    RAW_TOPIC: "raw-health-observations",
+    HEALTH_TOPIC: "workload-health",
+    NOTIFICATION_JOBS_TOPIC: "notification-jobs",
+    KAFKA_PARTITIONS: "12",
+    TENANT_API_KEYS: "tenant-a:dev-key-a,tenant-b:dev-key-b,noisy:dev-key-noisy",
+    STALE_THRESHOLD_MS: "4500",
+    NOTIFICATION_COOLDOWN_MS: "30000",
+  };
+
+  const web = service("web", {
+    start: "bun run apps/web/src/index.ts",
+    healthcheck: "/healthz",
+    healthcheckTimeout: 120,
+    env: {
+      ...commonEnv,
+      PORT: "3000",
+      GATEWAY_URL: "http://gateway.railway.internal:3001",
+      REALTIME_GROUP_ID: "web-realtime",
+    },
+  });
+
+  const gateway = service("gateway", {
+    start: "bun run apps/gateway/src/index.ts",
+    healthcheck: "/healthz",
+    healthcheckTimeout: 120,
+    env: {
+      ...commonEnv,
+      PORT: "3001",
+    },
+  });
+
+  const evaluator = service("evaluator", {
+    start: "bun run apps/evaluator/src/index.ts",
+    env: {
+      ...commonEnv,
+      EVALUATOR_GROUP_ID: "health-evaluators",
+    },
+  });
+
+  const materializer = service("materializer", {
+    start: "bun run apps/materializer/src/index.ts",
+    env: {
+      ...commonEnv,
+      MATERIALIZER_GROUP_ID: "health-materializers",
+    },
+  });
+
+  const simulator = service("simulator", {
+    start: "bun run apps/simulator/src/index.ts",
+    env: {
+      ...commonEnv,
+      GATEWAY_URL: "http://gateway.railway.internal:3001",
+      SIM_CLOUDS: "aws,gcp,azure",
+      SIM_CLUSTERS: "2",
+      SIM_HEARTBEAT_MS: "2000",
+      SIM_TENANTS: "2",
+    },
+  });
+
+  const notificationPolicy = service("notification-policy", {
+    start: "bun run apps/notification-policy/src/index.ts",
+    env: {
+      ...commonEnv,
+      NOTIFICATION_POLICY_GROUP_ID: "notification-policy",
+    },
+  });
+
+  const notificationWorker = service("notification-worker", {
+    start: "bun run apps/notification-worker/src/index.ts",
+    env: {
+      ...commonEnv,
+      NOTIFICATION_WORKER_GROUP_ID: "notification-worker",
+    },
+  });
+
+  const workers = group("Control plane workers", [gateway, evaluator, materializer, simulator, notificationPolicy, notificationWorker]);
+
+  return project("fleet-health-control-plane", {
+    resources: [db, kafka, kafkaData, workers, web],
+  });
+});

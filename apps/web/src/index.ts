@@ -117,7 +117,7 @@ await consumer.run({
   },
 });
 
-const port = Number(process.env.WEB_PORT ?? 3000);
+const port = Number(process.env.PORT ?? process.env.WEB_PORT ?? 3000);
 Bun.serve({ fetch: app.fetch, port });
 console.log(`web listening on http://localhost:${port}`);
 

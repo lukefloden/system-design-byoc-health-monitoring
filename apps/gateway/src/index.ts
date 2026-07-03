@@ -48,7 +48,7 @@ app.post("/observations", async (c) => {
   }
 });
 
-const port = Number(process.env.GATEWAY_PORT ?? 3001);
+const port = Number(process.env.PORT ?? process.env.GATEWAY_PORT ?? 3001);
 Bun.serve({ fetch: app.fetch, port });
 console.log(`gateway listening on http://localhost:${port}`);
 
