@@ -42,4 +42,24 @@ NOTIFICATION_JOBS_TOPIC=notification-jobs
 SIMULATOR_ENABLED=false
 ```
 
+## Troubleshooting
+
+### Dashboard shows "simulator unreachable"
+
+The web service proxies simulator control via `SIMULATOR_URL`. If this env var is missing or wrong, the dashboard can't reach the simulator.
+
+Fix: In Railway dashboard, go to your **web** service → Variables, and add:
+
+```text
+SIMULATOR_URL=https://<your-simulator-service>.up.railway.app
+```
+
+Or if using Railway private networking:
+
+```text
+SIMULATOR_URL=http://<simulator-service-name>:3002
+```
+
+The simulator service must also be deployed (not just the web service).
+
 Expose only `web` and `gateway`. Keep worker services private.

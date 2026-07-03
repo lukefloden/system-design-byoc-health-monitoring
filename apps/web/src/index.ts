@@ -378,7 +378,7 @@ const dashboardHtml = String.raw`<!doctype html>
         const status = await fetch("/api/simulator/control").then((response) => response.json());
         updateSimulationStatus(status);
       } catch {
-        updateSimulationStatus({ enabled: false, unavailable: true });
+        updateSimulationStatus({ enabled: false, unavailable: true, error: "Check SIMULATOR_URL" });
       }
     }
 
@@ -393,7 +393,7 @@ const dashboardHtml = String.raw`<!doctype html>
         addEvent({ state: status.enabled ? "healthy" : "stale", workloadId: "simulator", reason: status.enabled ? "simulation telemetry enabled" : "simulation telemetry paused", cloudId: "control", clusterId: "runtime", version: 0, lastSeenAt: new Date().toISOString() });
         render();
       } catch {
-        updateSimulationStatus({ enabled: false, unavailable: true });
+        updateSimulationStatus({ enabled: false, unavailable: true, error: "Check SIMULATOR_URL" });
       }
     }
 
@@ -402,8 +402,9 @@ const dashboardHtml = String.raw`<!doctype html>
       simulationToggle.classList.toggle("on", simulationEnabled);
       simulationToggle.classList.toggle("off", !simulationEnabled);
       simulationCta.classList.toggle("on", simulationEnabled);
-      simulationToggle.textContent = status.unavailable ? "simulator unavailable" : simulationEnabled ? "stop simulation" : "start simulation";
-      simulationToggle.title = status.unavailable ? "Simulator service is not reachable" : simulationEnabled ? "Stop continuous customer-cloud telemetry" : "Start continuous customer-cloud telemetry";
+      const errorHint = status.error ? " (" + status.error + ")" : "";
+      simulationToggle.textContent = status.unavailable ? "simulator unreachable" : simulationEnabled ? "stop simulation" : "start simulation";
+      simulationToggle.title = status.unavailable ? "Check SIMULATOR_URL env on web service. Error: " + (status.error || "connection refused") : simulationEnabled ? "Stop continuous customer-cloud telemetry" : "Start continuous customer-cloud telemetry";
     }
 
     async function loadSnapshot() {
