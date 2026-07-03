@@ -11,6 +11,7 @@ const cloudIds = (process.env.SIM_CLOUDS ?? "aws,gcp,azure").split(",").map((clo
 const clusterCount = Number(process.env.SIM_CLUSTERS ?? 2);
 const intervalMs = Number(process.env.SIM_HEARTBEAT_MS ?? 2_000);
 const jitterMs = Number(process.env.SIM_JITTER_MS ?? 250);
+const scenarioCycleS = Number(process.env.SIM_SCENARIO_CYCLE_S ?? 180);
 const sequences = await seedSequencesFromDatabase();
 const startedAt = Date.now();
 let enabled = process.env.SIMULATOR_ENABLED === "true";
@@ -63,7 +64,7 @@ function createObservation(base: Pick<RawHealthObservation, "tenantId" | "cloudI
   const sentMs = Date.now();
   const observedMs = sentMs - observationLagMs(key);
   const sequence = (sequences.get(key) ?? 0) + 1;
-  const signals = signalsFor(base.workloadId as WorkloadProfile, sequence);
+  const signals = signalsFor(base, sequence);
   if (!signals) return undefined;
 
   sequences.set(key, sequence);
@@ -84,11 +85,17 @@ function createObservation(base: Pick<RawHealthObservation, "tenantId" | "cloudI
   };
 }
 
-function signalsFor(profile: WorkloadProfile, sequence: number): Partial<RawHealthObservation> | undefined {
+function signalsFor(
+  base: Pick<RawHealthObservation, "tenantId" | "cloudId" | "clusterId" | "workloadId">,
+  sequence: number,
+): Partial<RawHealthObservation> | undefined {
+  const profile = base.workloadId as WorkloadProfile;
+  const key = workloadKey(base);
   const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1_000);
+  const healthy = { readyReplicas: 3, unavailableReplicas: 0, probeStatus: "passing" as const, errorRate: 0.001, p95LatencyMs: 160 };
 
   if (profile === "api") {
-    return { readyReplicas: 3, unavailableReplicas: 0, probeStatus: "passing", errorRate: 0.001, p95LatencyMs: 140 };
+    return { ...healthy, p95LatencyMs: 140 };
   }
 
   if (profile === "checkout") {
@@ -96,23 +103,44 @@ function signalsFor(profile: WorkloadProfile, sequence: number): Partial<RawHeal
   }
 
   if (profile === "billing") {
-    const phase = elapsedSeconds % 36;
-    if (phase < 12) return { readyReplicas: 0, unavailableReplicas: 3, probeStatus: "failing", errorRate: 0.8, p95LatencyMs: 4_000 };
-    if (phase < 24) return { readyReplicas: 1, unavailableReplicas: 2, probeStatus: "passing", errorRate: 0.04, p95LatencyMs: 1_400 };
-    return { readyReplicas: 3, unavailableReplicas: 0, probeStatus: "passing", errorRate: 0.001, p95LatencyMs: 180 };
+    const phase = scenarioPhase(elapsedSeconds, key, scenarioCycleS);
+    if (phase < scenarioCycleS / 3) {
+      return { readyReplicas: 0, unavailableReplicas: 3, probeStatus: "failing", errorRate: 0.8, p95LatencyMs: 4_000 };
+    }
+    if (phase < (scenarioCycleS * 2) / 3) {
+      return { readyReplicas: 1, unavailableReplicas: 2, probeStatus: "passing", errorRate: 0.04, p95LatencyMs: 1_400 };
+    }
+    return { ...healthy, p95LatencyMs: 180 };
   }
 
   if (profile === "worker") {
-    const phase = elapsedSeconds % 32;
-    if (phase >= 12 && phase < 22) return undefined;
-    return { readyReplicas: 3, unavailableReplicas: 0, probeStatus: "passing", errorRate: 0.002, p95LatencyMs: 220 };
+    if (stableStaggerMs(`${key}:pause`, 4) !== 0) return { ...healthy, p95LatencyMs: 220 };
+    const pauseCycleS = Math.max(90, Math.floor(scenarioCycleS * 0.75));
+    const phase = scenarioPhase(elapsedSeconds, key, pauseCycleS);
+    if (phase >= pauseCycleS * 0.4 && phase < pauseCycleS * 0.5) return undefined;
+    return { ...healthy, p95LatencyMs: 220 };
   }
 
   if (profile === "search") {
-    if (sequence % 5 === 0) return { readyReplicas: 0, unavailableReplicas: 3, probeStatus: "failing", errorRate: 0.45, p95LatencyMs: 2_500, restartCount: sequence };
-    if (sequence % 2 === 0) return { readyReplicas: 2, unavailableReplicas: 1, probeStatus: "passing", errorRate: 0.03, p95LatencyMs: 1_100, restartCount: sequence };
-    return { readyReplicas: 3, unavailableReplicas: 0, probeStatus: "passing", errorRate: 0.001, p95LatencyMs: 160, restartCount: sequence };
+    if (stableStaggerMs(key, 5) !== 0) return { ...healthy, restartCount: sequence };
+    const incidentCycleS = Math.max(240, scenarioCycleS * 2);
+    const phase = scenarioPhase(elapsedSeconds, key, incidentCycleS);
+    if (phase < incidentCycleS * 0.15) {
+      return { readyReplicas: 2, unavailableReplicas: 1, probeStatus: "passing", errorRate: 0.03, p95LatencyMs: 1_100, restartCount: sequence };
+    }
+    if (phase < incidentCycleS * 0.2) {
+      return { readyReplicas: 0, unavailableReplicas: 3, probeStatus: "failing", errorRate: 0.45, p95LatencyMs: 2_500, restartCount: sequence };
+    }
+    return { ...healthy, restartCount: sequence };
   }
+}
+
+function scenarioPhase(elapsedSeconds: number, key: string, cycleS: number) {
+  return (elapsedSeconds + phaseOffsetS(key, cycleS)) % cycleS;
+}
+
+function phaseOffsetS(key: string, cycleS: number) {
+  return stableStaggerMs(key, cycleS);
 }
 
 async function sendObservation(tenantId: string, observation: RawHealthObservation) {
@@ -167,6 +195,7 @@ function simulatorStatus() {
     watchedWorkloads: tenantCount * cloudIds.length * clusterCount * workloadProfiles.length,
     heartbeatMs: intervalMs,
     jitterMs,
+    scenarioCycleS,
     cloudIds,
     clusterCount,
     tenantCount,
