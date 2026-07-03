@@ -5,6 +5,8 @@ import { Hono } from "hono";
 const app = new Hono();
 const producer = await createProducer("gateway");
 const apiKeys = parseApiKeys(process.env.TENANT_API_KEYS ?? "tenant-a:dev-key-a,tenant-b:dev-key-b,noisy:dev-key-noisy");
+const maxInflight = Number(process.env.GATEWAY_MAX_INFLIGHT ?? 100);
+const maxRps = Number(process.env.GATEWAY_MAX_RPS ?? 200);
 const requestWindows = new Map<string, { count: number; resetAt: number; inflight: number }>();
 
 app.get("/healthz", (c) => c.json({ ok: true }));
@@ -71,8 +73,8 @@ function enterTenantQuota(tenantId: string): { allowed: true } | { allowed: fals
     current.count = 0;
     current.resetAt = now + 1_000;
   }
-  if (current.inflight >= 8) return { allowed: false, reason: "tenant concurrency limit exceeded" };
-  if (current.count >= 50) return { allowed: false, reason: "tenant request rate exceeded" };
+  if (current.inflight >= maxInflight) return { allowed: false, reason: "tenant concurrency limit exceeded" };
+  if (current.count >= maxRps) return { allowed: false, reason: "tenant request rate exceeded" };
   current.count += 1;
   current.inflight += 1;
   requestWindows.set(tenantId, current);
