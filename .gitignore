@@ -7,6 +7,7 @@ coverage
 playwright-report
 test-results
 .DS_Store
+apps/simulator/sequences.json
 sequences.json
 *.png
 *.log

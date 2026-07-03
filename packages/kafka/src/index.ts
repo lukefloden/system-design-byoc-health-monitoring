@@ -17,11 +17,10 @@ export function getKafka(clientId: string) {
 
   if (process.env.KAFKA_SASL_MECHANISM && process.env.KAFKA_USERNAME && process.env.KAFKA_PASSWORD) {
     config.ssl = true;
-    config.sasl = {
-      mechanism: process.env.KAFKA_SASL_MECHANISM as "plain" | "scram-sha-256" | "scram-sha-512",
-      username: process.env.KAFKA_USERNAME,
-      password: process.env.KAFKA_PASSWORD,
-    };
+    const mechanism = process.env.KAFKA_SASL_MECHANISM;
+    if (mechanism === "plain") config.sasl = { mechanism: "plain", username: process.env.KAFKA_USERNAME, password: process.env.KAFKA_PASSWORD };
+    if (mechanism === "scram-sha-256") config.sasl = { mechanism: "scram-sha-256", username: process.env.KAFKA_USERNAME, password: process.env.KAFKA_PASSWORD };
+    if (mechanism === "scram-sha-512") config.sasl = { mechanism: "scram-sha-512", username: process.env.KAFKA_USERNAME, password: process.env.KAFKA_PASSWORD };
   }
 
   return new Kafka(config);

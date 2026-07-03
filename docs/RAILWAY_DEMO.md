@@ -18,6 +18,8 @@ Goal: show the full diagram with live example telemetry, not manually-set dashbo
 
 The simulator represents customer-side agents/controllers running in customer clouds. It sends heartbeats every two seconds through the gateway for workloads across AWS, GCP, and Azure clusters.
 
+Set `SIMULATOR_ENABLED=false` in Railway so it starts idle. The dashboard can turn telemetry on/off through the web service, which proxies to the private simulator control endpoint.
+
 - `api`: healthy
 - `checkout`: degraded
 - `billing`: down, then degraded, then recovered
@@ -32,10 +34,12 @@ Set these consistently across services:
 DATABASE_URL=...
 KAFKA_BROKERS=...
 GATEWAY_URL=https://<gateway-service>.up.railway.app
+SIMULATOR_URL=http://<private-simulator-service>:3002
 TENANT_API_KEYS=tenant-a:<secret>,tenant-b:<secret>,noisy:<secret>
 RAW_TOPIC=raw-health-observations
 HEALTH_TOPIC=workload-health
 NOTIFICATION_JOBS_TOPIC=notification-jobs
+SIMULATOR_ENABLED=false
 ```
 
 Expose only `web` and `gateway`. Keep worker services private.

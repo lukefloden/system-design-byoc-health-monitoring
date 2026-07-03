@@ -18,6 +18,7 @@ for (const tenantId of ["tenant-a", "tenant-b", "noisy"]) {
   } catch { /* tenant may not have data yet */ }
 }
 const gatewayUrl = process.env.GATEWAY_URL ?? "http://localhost:3001";
+const simulatorUrl = process.env.SIMULATOR_URL ?? "http://localhost:3002";
 const tenantKeys = parseTenantKeys(process.env.TENANT_API_KEYS ?? "tenant-a:dev-key-a,tenant-b:dev-key-b,noisy:dev-key-noisy");
 
 app.get("/healthz", (c) => c.json({ ok: true }));
@@ -34,6 +35,31 @@ app.get("/api/notifications", async (c) => {
   const tenantId = c.req.query("tenantId") ?? "tenant-a";
   const deliveries = await listDeliveries(tenantId);
   return c.json({ tenantId, serverTime: new Date().toISOString(), deliveries });
+});
+
+app.get("/api/simulator/control", async (c) => {
+  try {
+    const response = await fetch(`${simulatorUrl}/control`);
+    const status = (await response.json()) as Record<string, unknown>;
+    return c.json(status, response.ok ? 200 : 502);
+  } catch (error) {
+    return c.json({ enabled: false, unavailable: true, error: error instanceof Error ? error.message : "simulator unavailable" }, 503);
+  }
+});
+
+app.post("/api/simulator/control", async (c) => {
+  try {
+    const body = (await c.req.json().catch(() => ({}))) as { enabled?: boolean };
+    const response = await fetch(`${simulatorUrl}/control`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: body.enabled === true }),
+    });
+    const status = (await response.json()) as Record<string, unknown>;
+    return c.json(status, response.ok ? 200 : 502);
+  } catch (error) {
+    return c.json({ enabled: false, unavailable: true, error: error instanceof Error ? error.message : "simulator unavailable" }, 503);
+  }
 });
 
 app.get("/api/fleet/events", (c) => {
@@ -234,6 +260,9 @@ const dashboardHtml = String.raw`<!doctype html>
     select, button { border: 1px solid #33402a; background: #0a0f08; color: #e6f1df; padding: 8px 10px; border-radius: 2px; font: inherit; font-size: 12px; }
     button { cursor: pointer; text-transform: uppercase; letter-spacing: .08em; }
     button:hover { background: #142013; border-color: var(--green); color: var(--green); }
+    .sim-toggle { border-color: var(--amber); color: var(--amber); }
+    .sim-toggle.on { border-color: var(--green); color: var(--green); box-shadow: inset 0 0 18px rgb(99 255 143 / 10%); }
+    .sim-toggle.off { border-color: var(--gray); color: #b6c0af; }
     .summary { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 8px; margin-bottom: 14px; }
     .stat { padding: 12px; border-left: 3px solid var(--line); }
     .stat strong { display: block; font-size: 34px; line-height: 1; margin-top: 4px; }
@@ -282,6 +311,7 @@ const dashboardHtml = String.raw`<!doctype html>
       <select id="cloud"><option>aws</option><option>gcp</option><option>azure</option></select>
       <select id="cluster"><option>cluster-1</option><option>cluster-2</option></select>
       <select id="workload"><option>manual-demo</option><option>api</option><option>checkout</option><option>billing</option><option>worker</option><option>search</option></select>
+      <button class="sim-toggle off" id="simulationToggle" type="button">simulation off</button>
       <button data-scenario="healthy">healthy</button>
       <button data-scenario="degraded">degraded</button>
       <button data-scenario="down">down</button>
@@ -309,7 +339,14 @@ const dashboardHtml = String.raw`<!doctype html>
     const states = ["healthy", "degraded", "down", "stale", "initializing"];
     const byWorkload = new Map();
     const events = [];
+    let simulationEnabled = false;
     let source;
+
+    simulationToggle.addEventListener("click", async () => {
+      simulationToggle.disabled = true;
+      await setSimulation(!simulationEnabled);
+      simulationToggle.disabled = false;
+    });
 
     document.querySelectorAll("button[data-scenario]").forEach((button) => {
       button.addEventListener("click", async () => {
@@ -324,6 +361,38 @@ const dashboardHtml = String.raw`<!doctype html>
     });
 
     tenant.addEventListener("change", () => { connect(); loadSnapshot(); });
+
+    async function loadSimulationStatus() {
+      try {
+        const status = await fetch("/api/simulator/control").then((response) => response.json());
+        updateSimulationStatus(status);
+      } catch {
+        updateSimulationStatus({ enabled: false, unavailable: true });
+      }
+    }
+
+    async function setSimulation(enabled) {
+      try {
+        const status = await fetch("/api/simulator/control", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ enabled })
+        }).then((response) => response.json());
+        updateSimulationStatus(status);
+        addEvent({ state: status.enabled ? "healthy" : "stale", workloadId: "simulator", reason: status.enabled ? "simulation telemetry enabled" : "simulation telemetry paused", cloudId: "control", clusterId: "runtime", version: 0, lastSeenAt: new Date().toISOString() });
+        render();
+      } catch {
+        updateSimulationStatus({ enabled: false, unavailable: true });
+      }
+    }
+
+    function updateSimulationStatus(status) {
+      simulationEnabled = status.enabled === true;
+      simulationToggle.classList.toggle("on", simulationEnabled);
+      simulationToggle.classList.toggle("off", !simulationEnabled);
+      simulationToggle.textContent = status.unavailable ? "simulation unavailable" : simulationEnabled ? "simulation on" : "simulation off";
+      simulationToggle.title = status.unavailable ? "Simulator service is not reachable" : "Toggle continuous customer-cloud telemetry";
+    }
 
     async function loadSnapshot() {
       const response = await fetch("/api/fleet?tenantId=" + tenant.value);
@@ -389,7 +458,8 @@ const dashboardHtml = String.raw`<!doctype html>
     function key(item) { return item.tenantId + "/" + item.cloudId + "/" + item.clusterId + "/" + item.workloadId; }
     function freshness(item) { return Math.max(0, ((Date.now() - Date.parse(item.lastSeenAt)) / 1000)).toFixed(1) + "s ago"; }
     setInterval(render, 1000);
-    connect(); loadSnapshot();
+    setInterval(loadSimulationStatus, 10_000);
+    connect(); loadSnapshot(); loadSimulationStatus();
   </script>
 </body>
 </html>`;
