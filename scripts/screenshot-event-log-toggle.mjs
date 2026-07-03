@@ -10,7 +10,7 @@ const match = source.match(/const dashboardHtml = String\.raw`([\s\S]*?)`;/);
 if (!match) throw new Error("Could not extract dashboard HTML");
 
 const html = match[1].replace("${staleThresholdMs}", "4500");
-const outDir = process.env.SCREENSHOT_DIR ?? join(root, "screenshots");
+const outDir = process.env.SCREENSHOT_DIR ?? "/opt/cursor/artifacts/screenshots";
 mkdirSync(outDir, { recursive: true });
 
 const server = createServer((_req, res) => {
