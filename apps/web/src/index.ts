@@ -1,5 +1,5 @@
 import { notificationDispatchedSchema, notificationJobSchema, rawHealthObservationSchema, workloadHealthEvaluatedSchema, workloadKey, type RawHealthObservation } from "@byoc/contracts";
-import { listDeliveries, listFleet, migrate } from "@byoc/database";
+import { countDeliveries, listDeliveries, listFleet, migrate } from "@byoc/database";
 import { createConsumer, parseMessage, topics } from "@byoc/kafka";
 import { Hono } from "hono";
 
@@ -41,8 +41,8 @@ app.get("/api/fleet", async (c) => {
 
 app.get("/api/notifications", async (c) => {
   const tenantId = c.req.query("tenantId") ?? "tenant-a";
-  const deliveries = await listDeliveries(tenantId);
-  return c.json({ tenantId, serverTime: new Date().toISOString(), deliveries });
+  const [deliveries, total] = await Promise.all([listDeliveries(tenantId), countDeliveries(tenantId)]);
+  return c.json({ tenantId, serverTime: new Date().toISOString(), total, deliveries });
 });
 
 app.post("/api/internal/notification-dispatched", async (c) => {
@@ -197,23 +197,34 @@ setInterval(async () => {
       for (const delivery of deliveries) {
         if (seenDeliveries.has(delivery.jobId)) continue;
         const cachedJob = jobCache.get(delivery.jobId);
-        const transition = cachedJob?.transition ?? delivery.transition;
-        if (!transition) continue;
-        publishDispatch({
-          jobId: delivery.jobId,
-          tenantId: delivery.tenantId,
-          cloudId: delivery.cloudId,
-          clusterId: delivery.clusterId,
-          workloadId: delivery.workloadId,
-          healthVersion: delivery.healthVersion,
-          transition,
-          reason: delivery.reason,
-          destination: delivery.destination,
-          createdAt: delivery.deliveredAt,
-          attempt: cachedJob?.attempt ?? delivery.attempt,
-          deliveredAt: delivery.deliveredAt,
-          status: delivery.status as "delivered" | "failed",
-        });
+        if (cachedJob) {
+          publishDispatch(
+            notificationDispatchedSchema.parse({
+              ...cachedJob,
+              deliveredAt: delivery.deliveredAt,
+              status: delivery.status as "delivered" | "failed",
+            }),
+          );
+          continue;
+        }
+        if (!delivery.transition) continue;
+        publishDispatch(
+          notificationDispatchedSchema.parse({
+            jobId: delivery.jobId,
+            tenantId: delivery.tenantId,
+            cloudId: delivery.cloudId,
+            clusterId: delivery.clusterId,
+            workloadId: delivery.workloadId,
+            healthVersion: delivery.healthVersion,
+            transition: delivery.transition,
+            reason: delivery.reason,
+            destination: delivery.destination,
+            createdAt: delivery.deliveredAt,
+            attempt: delivery.attempt,
+            deliveredAt: delivery.deliveredAt,
+            status: delivery.status as "delivered" | "failed",
+          }),
+        );
       }
     } catch { /* ignore transient db errors */ }
   }
@@ -475,7 +486,7 @@ const dashboardHtml = String.raw`<!doctype html>
         </div>
         <div class="panel center-panel" id="centerPanel">
           <div class="section-head"><span>notification center</span><span class="center-status" id="centerStatus">listening · notification-worker</span></div>
-          <div class="center-hint">worker dispatches stack as toasts in the bottom-right when jobs are delivered to downstream targets.</div>
+          <div class="center-hint">toasts show worker deliveries only (not queue jobs) · auto-dismiss after 15s · session count tracks all delivered this visit</div>
         </div>
       </div>
     </section>
@@ -497,7 +508,7 @@ const dashboardHtml = String.raw`<!doctype html>
     const logContextCopy = {
       raw: "<strong>topic raw-health-observations</strong> · customer-cloud agent metrics ingested through the gateway before health evaluation",
       health: "<strong>topic workload-health</strong> · evaluator output after classifying replica, probe, and latency signals into fleet health states",
-      jobs: "<strong>topic notification-jobs</strong> · jobs only on meaningful transitions (degraded, down, stale, recovery) with 30s cooldown",
+      jobs: "<strong>topic notification-jobs</strong> · jobs only on meaningful transitions (degraded, down, stale, recovery) with 30s cooldown · enqueued here, delivered as toasts",
     };
     let simulationBusy = false;
     let source;
@@ -612,7 +623,7 @@ const dashboardHtml = String.raw`<!doctype html>
       try {
         const response = await fetch("/api/notifications?tenantId=" + tenant.value);
         const snapshot = await response.json();
-        totalDispatches = snapshot.deliveries.length;
+        totalDispatches = snapshot.total ?? snapshot.deliveries.length;
         snapshot.deliveries.forEach((delivery) => seenDispatches.add(delivery.jobId));
         renderCenterStatus();
       } catch { /* ignore */ }
@@ -710,9 +721,8 @@ const dashboardHtml = String.raw`<!doctype html>
     }
 
     function renderCenterStatus() {
-      centerStatus.textContent = sessionDispatches > 0
-        ? "listening · " + sessionDispatches + " new toast" + (sessionDispatches === 1 ? "" : "s") + " · " + totalDispatches + " total"
-        : "listening · " + totalDispatches + " total · waiting for new dispatches";
+      const sessionLabel = sessionDispatches + " delivered this session";
+      centerStatus.textContent = totalDispatches + " total · " + sessionLabel;
     }
 
     function addCenterDispatch(dispatch) {
@@ -734,11 +744,11 @@ const dashboardHtml = String.raw`<!doctype html>
         : "";
       toast.innerHTML = "<div class=\"toast-head\"><span class=\"toast-title\">" + dispatch.workloadId + "</span>" + transition + "<span class=\"toast-dest\">" + dispatch.destination.target + "</span></div><div class=\"toast-body\">" + dispatch.cloudId + "/" + dispatch.clusterId + " — " + dispatch.reason + "</div><div class=\"toast-foot\">notification-worker · " + (dispatch.status ?? "delivered") + "</div>";
       toastStack.prepend(toast);
-      while (toastStack.children.length > 5) {
+      while (toastStack.children.length > 12) {
         const oldest = toastStack.lastElementChild;
         if (oldest) dismissToast(oldest);
       }
-      const timer = setTimeout(() => dismissToast(toast), 6_500);
+      const timer = setTimeout(() => dismissToast(toast), 15_000);
       toast.addEventListener("click", () => {
         clearTimeout(timer);
         dismissToast(toast);

@@ -180,6 +180,14 @@ export async function findStaleCandidates(staleThresholdMs: number) {
   }));
 }
 
+export async function countDeliveries(tenantId: string) {
+  const result = await pool.query(
+    `SELECT COUNT(*)::int AS total FROM notification_deliveries WHERE tenant_id = $1`,
+    [tenantId],
+  );
+  return Number(result.rows[0]?.total ?? 0);
+}
+
 export async function listDeliveries(tenantId: string) {
   const result = await pool.query(
     `
