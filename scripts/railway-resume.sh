@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/railway-demo.defaults.sh
+source "${SCRIPT_DIR}/railway-demo.defaults.sh"
+
 # Resume order matches Railway reference-variable dependencies in .railway/railway.ts.
 RESUME_ORDER=(
   Postgres
@@ -15,21 +19,24 @@ RESUME_ORDER=(
 )
 
 usage() {
-  cat <<'EOF'
-Resume all Railway services by redeploying their latest deployment.
+  cat <<EOF
+Resume all Railway demo services by redeploying their latest deployment.
 
 Services start in dependency order so Postgres and Kafka are up before workers.
 
 Usage: scripts/railway-resume.sh [options]
 
+Defaults:
+  project:     ${RAILWAY_DEMO_PROJECT_ID}
+  environment: ${RAILWAY_DEMO_ENVIRONMENT}
+
 Options:
-  -e, --environment <name>  Railway environment (default: linked environment)
-  -p, --project <id>        Railway project ID (default: linked project)
+  -e, --environment <name>  Railway environment
+  -p, --project <id>        Railway project ID
   -h, --help                Show this help
 
 Examples:
   bun run railway:resume
-  scripts/railway-resume.sh --environment production
 EOF
 }
 
@@ -49,8 +56,8 @@ service_exists() {
   return 1
 }
 
-project=""
-environment=""
+project="$RAILWAY_DEMO_PROJECT_ID"
+environment="$RAILWAY_DEMO_ENVIRONMENT"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -77,18 +84,12 @@ done
 require_cmd railway
 require_cmd jq
 
-railway_args=()
-if [[ -n "$project" ]]; then
-  railway_args+=(-p "$project")
-fi
-if [[ -n "$environment" ]]; then
-  railway_args+=(-e "$environment")
-fi
+railway_args=(-p "$project" -e "$environment")
 
 existing_services="$(railway service list --json "${railway_args[@]}" | jq -r '.[].name')"
 
 if [[ -z "$existing_services" ]]; then
-  echo "error: no services found; link a project with 'railway link'" >&2
+  echo "error: no services found in project ${project} (${environment})" >&2
   exit 1
 fi
 
