@@ -2,7 +2,10 @@
 
 Runnable exploration of a multi-tenant health-monitoring control plane for workloads deployed across customer-owned cloud environments.
 
-The project will demonstrate:
+<img width="1534" height="1039" alt="image" src="https://github.com/user-attachments/assets/4ebb08a4-f48c-45f0-bffd-61e8a5da04df" />
+
+
+The project demonstrates:
 
 - Workload-keyed Kafka partitioning and evaluator consumer groups.
 - Vendor fleet view across multiple clouds, clusters, and workloads.
