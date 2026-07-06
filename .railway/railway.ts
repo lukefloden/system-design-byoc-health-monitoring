@@ -9,6 +9,7 @@ export default defineRailway(() => {
 
   const kafka = service("kafka", {
     source: image("apache/kafka:3.7.0"),
+    start: "/etc/kafka/docker/run",
     env: {
       KAFKA_NODE_ID: "1",
       KAFKA_PROCESS_ROLES: "broker,controller",

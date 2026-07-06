@@ -22,19 +22,25 @@ INFRA_PAUSE_ORDER=(
   postgres
 )
 
+DEFAULT_REGION="us-east4-eqdc4a"
+
 usage() {
   cat <<EOF
-Pause all Railway demo services by removing their latest deployment.
+Pause all Railway demo services by scaling them to zero replicas.
+
+Services scale down in dependency order so app services stop before infra.
 
 Usage: scripts/railway-pause.sh [options]
 
 Defaults:
   project:     ${RAILWAY_DEMO_PROJECT_ID}
   environment: ${RAILWAY_DEMO_ENVIRONMENT}
+  region:      ${DEFAULT_REGION}
 
 Options:
   -e, --environment <name>  Railway environment
   -p, --project <id>        Railway project ID
+  -r, --region <region>     Railway region to scale
   -h, --help                Show this help
 
 Examples:
@@ -69,6 +75,7 @@ is_ordered_service() {
 
 project="$RAILWAY_DEMO_PROJECT_ID"
 environment="$RAILWAY_DEMO_ENVIRONMENT"
+region="$DEFAULT_REGION"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -78,6 +85,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     -p | --project)
       project="${2:-}"
+      shift 2
+      ;;
+    -r | --region)
+      region="${2:-}"
       shift 2
       ;;
     -h | --help)
@@ -132,7 +143,7 @@ done
 for service in "${pause_services[@]}"; do
   [[ -z "$service" ]] && continue
   echo "Pausing ${service}..."
-  railway down "${railway_args[@]}" --service "$service" -y
+  railway scale "${railway_args[@]}" --service "$service" "${region}=0"
 done
 
 echo "All services paused."
