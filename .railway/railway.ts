@@ -1,7 +1,7 @@
 import { defineRailway, github, group, image, postgres, project, service, volume } from "railway/iac";
 
 const rootFiles = ["package.json", "bun.lock", "tsconfig.json"];
-const githubRepository = process.env.RAILWAY_GITHUB_REPO ?? "your-org/fleet-health-control-plane";
+const githubRepository = process.env.RAILWAY_GITHUB_REPO ?? "bionboy/system-design-byoc-health-monitoring";
 
 export default defineRailway(() => {
   const db = postgres("postgres", { region: "us-east4-eqdc4a" });
