@@ -3,7 +3,7 @@ import { defineRailway, github, group, image, postgres, project, service, volume
 const rootFiles = ["package.json", "bun.lock", "tsconfig.json"];
 
 export default defineRailway(() => {
-  const db = postgres("Postgres", { region: "us-east4-eqdc4a" });
+  const db = postgres("postgres", { region: "us-east4-eqdc4a" });
   const kafkaData = volume("kafka-data", { region: "us-east4-eqdc4a", sizeMB: 2048 });
 
   const kafka = service("kafka", {

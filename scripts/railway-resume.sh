@@ -7,7 +7,7 @@ source "${SCRIPT_DIR}/railway-demo.defaults.sh"
 
 # Resume order matches Railway reference-variable dependencies in .railway/railway.ts.
 RESUME_ORDER=(
-  Postgres
+  postgres
   kafka
   gateway
   evaluator
