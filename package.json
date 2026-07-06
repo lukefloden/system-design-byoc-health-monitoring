@@ -13,6 +13,8 @@
     "dev": "bun run scripts/dev.ts",
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
+    "railway:pause": "bash scripts/railway-pause.sh",
+    "railway:resume": "bash scripts/railway-resume.sh",
     "reset": "bun run scripts/reset-local.ts",
     "scenario": "bun run scripts/scenario.ts",
     "test": "bun test",
