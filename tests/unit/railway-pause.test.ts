@@ -56,6 +56,7 @@ printf '%s\n' postgres kafka gateway evaluator materializer simulator notificati
         ...process.env,
         PATH: `${binDir}:${process.env.PATH ?? ""}`,
         RAILWAY_FAKE_DOWN_LOG: logPath,
+        RAILWAY_DEMO_PROJECT_ID: "test-project",
       },
       stdout: "pipe",
       stderr: "pipe",
