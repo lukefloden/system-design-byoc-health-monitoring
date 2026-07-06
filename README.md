@@ -1,4 +1,4 @@
-# BYOC Health Monitoring System Design Exploration
+# Fleet Health Control Plane
 
 Runnable exploration of a multi-tenant health-monitoring control plane for workloads deployed across customer-owned cloud environments.
 
@@ -50,7 +50,7 @@ Kafka is the durable event stream. PostgreSQL stores the current workload projec
 
 Runnable local tracer slice. The project includes the gateway, evaluator, materializer/stale worker, Fleet API, SSE dashboard, simulator controls, notification policy, fake notification worker, local Redpanda/PostgreSQL Compose file, and core unit tests.
 
-See [the build handoff](docs/BUILD_HANDOFF.md) for event contracts, health semantics, service boundaries, implementation order, Railway context, and acceptance tests.
+See [the system design notes](docs/BUILD_HANDOFF.md) for event contracts, health semantics, service boundaries, implementation order, Railway context, and acceptance tests.
 
 ## Intended stack
 

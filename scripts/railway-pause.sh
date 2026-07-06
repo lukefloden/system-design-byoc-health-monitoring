@@ -95,6 +95,11 @@ done
 require_cmd railway
 require_cmd jq
 
+if [[ -z "$project" ]]; then
+  echo "error: set RAILWAY_DEMO_PROJECT_ID or pass --project" >&2
+  exit 1
+fi
+
 railway_args=(-p "$project" -e "$environment")
 
 services="$(railway service list --json "${railway_args[@]}" | jq -r '.[].name')"

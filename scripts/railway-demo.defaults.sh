@@ -1,3 +1,3 @@
-# Defaults for the fleet-health-control-plane Railway demo.
-RAILWAY_DEMO_PROJECT_ID="example-project-id"
-RAILWAY_DEMO_ENVIRONMENT="production"
+# Defaults for Railway demo helper scripts.
+RAILWAY_DEMO_PROJECT_ID="${RAILWAY_DEMO_PROJECT_ID:-}"
+RAILWAY_DEMO_ENVIRONMENT="${RAILWAY_DEMO_ENVIRONMENT:-production}"
