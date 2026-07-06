@@ -5,6 +5,23 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/railway-demo.defaults.sh
 source "${SCRIPT_DIR}/railway-demo.defaults.sh"
 
+# Pause dependents before dependencies so app services do not crash while the
+# script is intentionally tearing the environment down.
+APP_PAUSE_ORDER=(
+  web
+  simulator
+  notification-worker
+  notification-policy
+  materializer
+  evaluator
+  gateway
+)
+
+INFRA_PAUSE_ORDER=(
+  kafka
+  postgres
+)
+
 usage() {
   cat <<EOF
 Pause all Railway demo services by removing their latest deployment.
@@ -30,6 +47,24 @@ require_cmd() {
     echo "error: required command not found: $1" >&2
     exit 1
   fi
+}
+
+service_exists() {
+  local needle="$1"
+  local service
+  while IFS= read -r service; do
+    [[ "$service" == "$needle" ]] && return 0
+  done <<<"$services"
+  return 1
+}
+
+is_ordered_service() {
+  local needle="$1"
+  local ordered
+  for ordered in "${APP_PAUSE_ORDER[@]}" "${INFRA_PAUSE_ORDER[@]}"; do
+    [[ "$ordered" == "$needle" ]] && return 0
+  done
+  return 1
 }
 
 project="$RAILWAY_DEMO_PROJECT_ID"
@@ -69,10 +104,30 @@ if [[ -z "$services" ]]; then
   exit 1
 fi
 
+pause_services=()
+for service in "${APP_PAUSE_ORDER[@]}"; do
+  if service_exists "$service"; then
+    pause_services+=("$service")
+  fi
+done
+
 while IFS= read -r service; do
+  [[ -z "$service" ]] && continue
+  if ! is_ordered_service "$service"; then
+    pause_services+=("$service")
+  fi
+done <<<"$services"
+
+for service in "${INFRA_PAUSE_ORDER[@]}"; do
+  if service_exists "$service"; then
+    pause_services+=("$service")
+  fi
+done
+
+for service in "${pause_services[@]}"; do
   [[ -z "$service" ]] && continue
   echo "Pausing ${service}..."
   railway down "${railway_args[@]}" --service "$service" -y
-done <<<"$services"
+done
 
 echo "All services paused."
