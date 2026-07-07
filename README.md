@@ -2,7 +2,19 @@
 
 Runnable exploration of a multi-tenant health-monitoring control plane for workloads deployed across customer-owned cloud environments.
 
-<img width="1534" height="1039" alt="image" src="https://github.com/user-attachments/assets/4ebb08a4-f48c-45f0-bffd-61e8a5da04df" />
+
+<table>
+<tr>
+<td align="center">
+<img width="420" alt="Control Plane Monitoring Dashboard" src="https://github.com/user-attachments/assets/4ebb08a4-f48c-45f0-bffd-61e8a5da04df" />
+<br><em>Control Plane Monitoring Dashboard</em>
+</td>
+<td align="center">
+<img width="420" alt="Railway Canvas" src="https://github.com/user-attachments/assets/8b3b97d6-1831-422a-ac83-69449cd33950" />
+<br><em>Railway Canvas</em>
+</td>
+</tr>
+</table>
 
 
 The project demonstrates:
