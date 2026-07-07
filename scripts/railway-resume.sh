@@ -22,7 +22,6 @@ DEFAULT_REGION="us-east4-eqdc4a"
 RESUME_INFRA_DELAY_SECONDS="${RAILWAY_RESUME_INFRA_DELAY_SECONDS:-30}"
 RESUME_INFRA_TIMEOUT_SECONDS="${RAILWAY_RESUME_INFRA_TIMEOUT_SECONDS:-300}"
 RESUME_INFRA_POLL_SECONDS="${RAILWAY_RESUME_INFRA_POLL_SECONDS:-10}"
-SECONDARY_REGIONS=(us-west eu-west southeast-asia)
 
 usage() {
   cat <<EOF
@@ -77,7 +76,7 @@ needs_redeploy() {
 
 service_status() {
   local service="$1"
-  railway service list --json "${railway_args[@]}" | jq -r --arg s "$service" '.[] | select(.name == $s) | .status'
+  railway service list --json "${railway_args[@]}" | jq -r --arg s "$service" '.[] | select(.name == $s) | (.status // .latestDeployment.status // .deployment.status // empty)'
 }
 
 is_infra_service() {
@@ -87,16 +86,16 @@ is_infra_service() {
 
 resume_service() {
   local service="$1"
-  local scale_output secondary
-  local -a targets
+  local scale_output
   echo "Resuming ${service} (${region}=1)..."
-  targets=("${region}=1")
-  for secondary in "${SECONDARY_REGIONS[@]}"; do
-    [[ "$secondary" == "$region" ]] && continue
-    targets+=("${secondary}=0")
-  done
-  scale_output="$(railway scale "${railway_args[@]}" --service "$service" "${targets[@]}" 2>&1)"
+  scale_output="$(railway scale "${railway_args[@]}" --service "$service" "${region}=1" 2>&1)"
   printf '%s\n' "$scale_output"
+
+  if [[ "$service" == "postgres" || "$service" == "kafka" ]]; then
+    echo "Redeploying ${service} from source..."
+    railway redeploy "${railway_args[@]}" --service "$service" --from-source -y
+    return 0
+  fi
 
   if is_infra_service "$service" || [[ "$scale_output" == *"Redeploy started"* ]]; then
     return 0
@@ -113,6 +112,10 @@ wait_for_success() {
 
   while (( elapsed <= RESUME_INFRA_TIMEOUT_SECONDS )); do
     status="$(service_status "$service")"
+    if [[ -z "$status" || "$status" == "null" ]]; then
+      echo "${service} has no Railway status field; continuing after fixed infrastructure delay."
+      return 0
+    fi
     if [[ "$status" == "SUCCESS" ]]; then
       echo "${service} is healthy."
       return 0
