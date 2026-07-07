@@ -19,6 +19,10 @@ RESUME_ORDER=(
 )
 
 DEFAULT_REGION="us-east4-eqdc4a"
+RESUME_INFRA_DELAY_SECONDS="${RAILWAY_RESUME_INFRA_DELAY_SECONDS:-30}"
+RESUME_INFRA_TIMEOUT_SECONDS="${RAILWAY_RESUME_INFRA_TIMEOUT_SECONDS:-300}"
+RESUME_INFRA_POLL_SECONDS="${RAILWAY_RESUME_INFRA_POLL_SECONDS:-10}"
+SECONDARY_REGIONS=(us-west eu-west southeast-asia)
 
 usage() {
   cat <<EOF
@@ -33,6 +37,8 @@ Defaults:
   project:     ${RAILWAY_DEMO_PROJECT_ID}
   environment: ${RAILWAY_DEMO_ENVIRONMENT}
   region:      ${DEFAULT_REGION}
+  infra delay: ${RESUME_INFRA_DELAY_SECONDS}s
+  infra timeout: ${RESUME_INFRA_TIMEOUT_SECONDS}s
 
 Options:
   -e, --environment <name>  Railway environment
@@ -67,6 +73,57 @@ needs_redeploy() {
   status="$(jq -r --arg s "$service" '.[] | select(.name == $s) | .status' <<<"$existing_services_json")"
   deployment_stopped="$(jq -r --arg s "$service" '.[] | select(.name == $s) | .deploymentStopped' <<<"$existing_services_json")"
   [[ "$status" != "SUCCESS" ]] || [[ "$deployment_stopped" == "true" ]]
+}
+
+service_status() {
+  local service="$1"
+  railway service list --json "${railway_args[@]}" | jq -r --arg s "$service" '.[] | select(.name == $s) | .status'
+}
+
+is_infra_service() {
+  local service="$1"
+  [[ "$service" == "postgres" || "$service" == "kafka" ]]
+}
+
+resume_service() {
+  local service="$1"
+  local scale_output secondary
+  local -a targets
+  echo "Resuming ${service} (${region}=1)..."
+  targets=("${region}=1")
+  for secondary in "${SECONDARY_REGIONS[@]}"; do
+    [[ "$secondary" == "$region" ]] && continue
+    targets+=("${secondary}=0")
+  done
+  scale_output="$(railway scale "${railway_args[@]}" --service "$service" "${targets[@]}" 2>&1)"
+  printf '%s\n' "$scale_output"
+
+  if is_infra_service "$service" || [[ "$scale_output" == *"Redeploy started"* ]]; then
+    return 0
+  fi
+
+  echo "Redeploying ${service}..."
+  railway redeploy "${railway_args[@]}" --service "$service" -y
+}
+
+wait_for_success() {
+  local service="$1"
+  local elapsed=0
+  local status=""
+
+  while (( elapsed <= RESUME_INFRA_TIMEOUT_SECONDS )); do
+    status="$(service_status "$service")"
+    if [[ "$status" == "SUCCESS" ]]; then
+      echo "${service} is healthy."
+      return 0
+    fi
+    echo "Waiting for ${service} to become healthy; current status: ${status:-unknown}..."
+    sleep "$RESUME_INFRA_POLL_SECONDS"
+    elapsed=$((elapsed + RESUME_INFRA_POLL_SECONDS))
+  done
+
+  echo "error: ${service} did not become healthy within ${RESUME_INFRA_TIMEOUT_SECONDS}s" >&2
+  return 1
 }
 
 project="$RAILWAY_DEMO_PROJECT_ID"
@@ -139,11 +196,25 @@ while IFS= read -r service; do
 done <<<"$existing_service_names"
 
 for service in "${resume_services[@]}"; do
-  echo "Resuming ${service}..."
-  railway scale "${railway_args[@]}" --service "$service" "${region}=1"
-  if needs_redeploy "$service"; then
-    echo "Redeploying ${service}..."
-    railway redeploy "${railway_args[@]}" --service "$service" -y
+  if is_infra_service "$service"; then
+    resume_service "$service"
+  fi
+done
+
+if [[ "$RESUME_INFRA_DELAY_SECONDS" != "0" ]]; then
+  echo "Waiting ${RESUME_INFRA_DELAY_SECONDS}s for infrastructure before resuming app services..."
+  sleep "$RESUME_INFRA_DELAY_SECONDS"
+fi
+
+for service in "${resume_services[@]}"; do
+  if is_infra_service "$service"; then
+    wait_for_success "$service"
+  fi
+done
+
+for service in "${resume_services[@]}"; do
+  if ! is_infra_service "$service"; then
+    resume_service "$service"
   fi
 done
 

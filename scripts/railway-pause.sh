@@ -22,25 +22,24 @@ INFRA_PAUSE_ORDER=(
   postgres
 )
 
-DEFAULT_REGION="us-east4-eqdc4a"
+PAUSE_INFRA_DELAY_SECONDS="${RAILWAY_PAUSE_INFRA_DELAY_SECONDS:-15}"
 
 usage() {
   cat <<EOF
-Pause all Railway demo services by scaling them to zero replicas.
+Pause all Railway demo services by removing their latest deployment.
 
-Services scale down in dependency order so app services stop before infra.
+Services stop in dependency order so app services stop before infra.
 
 Usage: scripts/railway-pause.sh [options]
 
 Defaults:
   project:     ${RAILWAY_DEMO_PROJECT_ID}
   environment: ${RAILWAY_DEMO_ENVIRONMENT}
-  region:      ${DEFAULT_REGION}
+  infra delay: ${PAUSE_INFRA_DELAY_SECONDS}s
 
 Options:
   -e, --environment <name>  Railway environment
   -p, --project <id>        Railway project ID
-  -r, --region <region>     Railway region to scale
   -h, --help                Show this help
 
 Examples:
@@ -75,7 +74,6 @@ is_ordered_service() {
 
 project="$RAILWAY_DEMO_PROJECT_ID"
 environment="$RAILWAY_DEMO_ENVIRONMENT"
-region="$DEFAULT_REGION"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -85,10 +83,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     -p | --project)
       project="${2:-}"
-      shift 2
-      ;;
-    -r | --region)
-      region="${2:-}"
       shift 2
       ;;
     -h | --help)
@@ -120,30 +114,42 @@ if [[ -z "$services" ]]; then
   exit 1
 fi
 
-pause_services=()
+dependent_pause_services=()
 for service in "${APP_PAUSE_ORDER[@]}"; do
   if service_exists "$service"; then
-    pause_services+=("$service")
+    dependent_pause_services+=("$service")
   fi
 done
 
 while IFS= read -r service; do
   [[ -z "$service" ]] && continue
   if ! is_ordered_service "$service"; then
-    pause_services+=("$service")
+    dependent_pause_services+=("$service")
   fi
 done <<<"$services"
 
+infra_pause_services=()
 for service in "${INFRA_PAUSE_ORDER[@]}"; do
   if service_exists "$service"; then
-    pause_services+=("$service")
+    infra_pause_services+=("$service")
   fi
 done
 
-for service in "${pause_services[@]}"; do
+for service in "${dependent_pause_services[@]}"; do
   [[ -z "$service" ]] && continue
   echo "Pausing ${service}..."
-  railway scale "${railway_args[@]}" --service "$service" "${region}=0"
+  railway down "${railway_args[@]}" --service "$service" -y || echo "${service} already stopped or has no removable deployment."
+done
+
+if [[ "${#infra_pause_services[@]}" -gt 0 && "$PAUSE_INFRA_DELAY_SECONDS" != "0" ]]; then
+  echo "Waiting ${PAUSE_INFRA_DELAY_SECONDS}s for app services to stop before pausing infrastructure..."
+  sleep "$PAUSE_INFRA_DELAY_SECONDS"
+fi
+
+for service in "${infra_pause_services[@]}"; do
+  [[ -z "$service" ]] && continue
+  echo "Pausing ${service}..."
+  railway down "${railway_args[@]}" --service "$service" -y || echo "${service} already stopped or has no removable deployment."
 done
 
 echo "All services paused."

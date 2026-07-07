@@ -10,12 +10,12 @@ afterEach(async () => {
 });
 
 describe("railway pause", () => {
-  test("scales app services to zero before shared infrastructure", async () => {
+  test("stops app services before shared infrastructure", async () => {
     const tempDir = await mkdtemp(join(tmpdir(), "byoc-railway-pause-"));
     tempDirs.push(tempDir);
     const binDir = join(tempDir, "bin");
     await mkdir(binDir);
-    const logPath = join(tempDir, "scale.log");
+    const logPath = join(tempDir, "down.log");
 
     await writeExecutable(
       join(binDir, "railway"),
@@ -25,25 +25,24 @@ if [[ "$1" == "service" && "$2" == "list" ]]; then
   printf '[{"name":"postgres"},{"name":"kafka"},{"name":"gateway"},{"name":"evaluator"},{"name":"materializer"},{"name":"simulator"},{"name":"notification-policy"},{"name":"notification-worker"},{"name":"web"},{"name":"analytics"}]\n'
   exit 0
 fi
-if [[ "$1" == "scale" ]]; then
+if [[ "$1" == "down" ]]; then
   service=""
-  replicas=""
   while [[ $# -gt 0 ]]; do
     if [[ "$1" == "--service" ]]; then
       service="$2"
       shift 2
       continue
     fi
-    if [[ "$1" == us-east4-eqdc4a=* ]]; then
-      replicas=$(printf '%s' "$1" | cut -d= -f2)
-    fi
     shift
   done
-  printf '%s=%s\n' "$service" "$replicas" >> "__LOG_PATH__"
+  printf '%s\n' "$service" >> "__LOG_PATH__"
   exit 0
 fi
+if [[ "$1" == "scale" || "$1" == "redeploy" ]]; then
+  exit 2
+fi
 exit 2
-`.replace("__LOG_PATH__", "${RAILWAY_FAKE_SCALE_LOG:?}"),
+`.replace("__LOG_PATH__", "${RAILWAY_FAKE_DOWN_LOG:?}"),
     );
 
     await writeExecutable(
@@ -59,8 +58,9 @@ printf '%s\n' postgres kafka gateway evaluator materializer simulator notificati
       env: {
         ...process.env,
         PATH: `${binDir}:${process.env.PATH ?? ""}`,
-        RAILWAY_FAKE_SCALE_LOG: logPath,
+        RAILWAY_FAKE_DOWN_LOG: logPath,
         RAILWAY_DEMO_PROJECT_ID: "test-project",
+        RAILWAY_PAUSE_INFRA_DELAY_SECONDS: "0",
       },
       stdout: "pipe",
       stderr: "pipe",
@@ -69,16 +69,16 @@ printf '%s\n' postgres kafka gateway evaluator materializer simulator notificati
     expect(result.exitCode).toBe(0);
     await expect(readFile(logPath, "utf8")).resolves.toBe(
       [
-        "web=0",
-        "simulator=0",
-        "notification-worker=0",
-        "notification-policy=0",
-        "materializer=0",
-        "evaluator=0",
-        "gateway=0",
-        "analytics=0",
-        "kafka=0",
-        "postgres=0",
+        "web",
+        "simulator",
+        "notification-worker",
+        "notification-policy",
+        "materializer",
+        "evaluator",
+        "gateway",
+        "analytics",
+        "kafka",
+        "postgres",
         "",
       ].join("\n"),
     );
