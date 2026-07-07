@@ -10,12 +10,11 @@ afterEach(async () => {
 });
 
 describe("railway resume", () => {
-  test("scales services to one and redeploys app services", async () => {
+  test("redeploys services from source without scaling regions", async () => {
     const tempDir = await mkdtemp(join(tmpdir(), "byoc-railway-resume-"));
     tempDirs.push(tempDir);
     const binDir = join(tempDir, "bin");
     await mkdir(binDir);
-    const scaleLogPath = join(tempDir, "scale.log");
     const redeployLogPath = join(tempDir, "redeploy.log");
 
     await writeExecutable(
@@ -27,21 +26,7 @@ if [[ "$1" == "service" && "$2" == "list" ]]; then
   exit 0
 fi
 if [[ "$1" == "scale" ]]; then
-  service=""
-  replicas=""
-  while [[ $# -gt 0 ]]; do
-    if [[ "$1" == "--service" ]]; then
-      service="$2"
-      shift 2
-      continue
-    fi
-    if [[ "$1" == us-east4-eqdc4a=* ]]; then
-      replicas=$(printf '%s' "$1" | cut -d= -f2)
-    fi
-    shift
-  done
-  printf '%s=%s\n' "$service" "$replicas" >> "__SCALE_LOG_PATH__"
-  exit 0
+  exit 2
 fi
 if [[ "$1" == "redeploy" ]]; then
   service=""
@@ -57,7 +42,7 @@ if [[ "$1" == "redeploy" ]]; then
   exit 0
 fi
 exit 2
-`.replace("__SCALE_LOG_PATH__", "${RAILWAY_FAKE_SCALE_LOG:?}").replace("__REDEPLOY_LOG_PATH__", "${RAILWAY_FAKE_REDEPLOY_LOG:?}"),
+`.replace("__REDEPLOY_LOG_PATH__", "${RAILWAY_FAKE_REDEPLOY_LOG:?}"),
     );
 
     await writeExecutable(
@@ -86,7 +71,6 @@ if (query.includes(".[] | select(.name ==") && query.includes(".status")) {
       env: {
         ...process.env,
         PATH: `${binDir}:${process.env.PATH ?? ""}`,
-        RAILWAY_FAKE_SCALE_LOG: scaleLogPath,
         RAILWAY_FAKE_REDEPLOY_LOG: redeployLogPath,
         RAILWAY_DEMO_PROJECT_ID: "test-project",
         RAILWAY_RESUME_INFRA_DELAY_SECONDS: "0",
@@ -96,20 +80,6 @@ if (query.includes(".[] | select(.name ==") && query.includes(".status")) {
     });
 
     expect(result.exitCode).toBe(0);
-    await expect(readFile(scaleLogPath, "utf8")).resolves.toBe(
-      [
-        "postgres=1",
-        "kafka=1",
-        "gateway=1",
-        "evaluator=1",
-        "materializer=1",
-        "simulator=1",
-        "notification-policy=1",
-        "notification-worker=1",
-        "web=1",
-        "",
-      ].join("\n"),
-    );
     await expect(readFile(redeployLogPath, "utf8")).resolves.toBe(
       [
         "postgres",
@@ -126,12 +96,11 @@ if (query.includes(".[] | select(.name ==") && query.includes(".status")) {
     );
   });
 
-  test("does not explicitly redeploy when scale already starts a redeploy", async () => {
+  test("does not call scale", async () => {
     const tempDir = await mkdtemp(join(tmpdir(), "byoc-railway-resume-"));
     tempDirs.push(tempDir);
     const binDir = join(tempDir, "bin");
     await mkdir(binDir);
-    const scaleLogPath = join(tempDir, "scale.log");
     const redeployLogPath = join(tempDir, "redeploy.log");
 
     await writeExecutable(
@@ -143,77 +112,7 @@ if [[ "$1" == "service" && "$2" == "list" ]]; then
   exit 0
 fi
 if [[ "$1" == "scale" ]]; then
-  service=""
-  while [[ $# -gt 0 ]]; do
-    if [[ "$1" == "--service" ]]; then
-      service="$2"
-      shift 2
-      continue
-    fi
-    shift
-  done
-  printf '%s\n' "$service" >> "__SCALE_LOG_PATH__"
-  printf 'Redeploy started\n'
-  exit 0
-fi
-if [[ "$1" == "redeploy" ]]; then
-  printf 'unexpected redeploy\n' >> "__REDEPLOY_LOG_PATH__"
   exit 2
-fi
-exit 2
-`.replace("__SCALE_LOG_PATH__", "${RAILWAY_FAKE_SCALE_LOG:?}").replace("__REDEPLOY_LOG_PATH__", "${RAILWAY_FAKE_REDEPLOY_LOG:?}"),
-    );
-
-    await writeJqShim(binDir);
-
-    const result = Bun.spawnSync(["bash", "scripts/railway-resume.sh"], {
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ""}`,
-        RAILWAY_FAKE_SCALE_LOG: scaleLogPath,
-        RAILWAY_FAKE_REDEPLOY_LOG: redeployLogPath,
-        RAILWAY_DEMO_PROJECT_ID: "test-project",
-        RAILWAY_RESUME_INFRA_DELAY_SECONDS: "0",
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-
-    expect(result.exitCode).toBe(0);
-    await expect(readFile(scaleLogPath, "utf8")).resolves.toBe(["gateway", ""].join("\n"));
-    await expect(readFile(redeployLogPath, "utf8")).rejects.toThrow();
-  });
-
-  test("does not wait forever when infra status is null", async () => {
-    const tempDir = await mkdtemp(join(tmpdir(), "byoc-railway-resume-"));
-    tempDirs.push(tempDir);
-    const binDir = join(tempDir, "bin");
-    await mkdir(binDir);
-    const scaleLogPath = join(tempDir, "scale.log");
-    const redeployLogPath = join(tempDir, "redeploy.log");
-
-    await writeExecutable(
-      join(binDir, "railway"),
-      String.raw`#!/usr/bin/env bash
-set -euo pipefail
-if [[ "$1" == "service" && "$2" == "list" ]]; then
-  printf '[{"name":"postgres","status":null},{"name":"kafka","status":"SUCCESS"},{"name":"gateway","status":"SUCCESS"}]\n'
-  exit 0
-fi
-if [[ "$1" == "scale" ]]; then
-  service=""
-  while [[ $# -gt 0 ]]; do
-    if [[ "$1" == "--service" ]]; then
-      service="$2"
-      shift 2
-      continue
-    fi
-    shift
-  done
-  printf '%s\n' "$service" >> "__SCALE_LOG_PATH__"
-  printf 'Redeploy started\n'
-  exit 0
 fi
 if [[ "$1" == "redeploy" ]]; then
   service=""
@@ -229,7 +128,7 @@ if [[ "$1" == "redeploy" ]]; then
   exit 0
 fi
 exit 2
-`.replace("__SCALE_LOG_PATH__", "${RAILWAY_FAKE_SCALE_LOG:?}").replace("__REDEPLOY_LOG_PATH__", "${RAILWAY_FAKE_REDEPLOY_LOG:?}"),
+`.replace("__REDEPLOY_LOG_PATH__", "${RAILWAY_FAKE_REDEPLOY_LOG:?}"),
     );
 
     await writeJqShim(binDir);
@@ -239,7 +138,6 @@ exit 2
       env: {
         ...process.env,
         PATH: `${binDir}:${process.env.PATH ?? ""}`,
-        RAILWAY_FAKE_SCALE_LOG: scaleLogPath,
         RAILWAY_FAKE_REDEPLOY_LOG: redeployLogPath,
         RAILWAY_DEMO_PROJECT_ID: "test-project",
         RAILWAY_RESUME_INFRA_DELAY_SECONDS: "0",
@@ -249,7 +147,61 @@ exit 2
     });
 
     expect(result.exitCode).toBe(0);
-    await expect(readFile(scaleLogPath, "utf8")).resolves.toBe(["postgres", "kafka", "gateway", ""].join("\n"));
+    await expect(readFile(redeployLogPath, "utf8")).resolves.toBe(["gateway", ""].join("\n"));
+  });
+
+  test("does not wait forever when infra status is null", async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), "byoc-railway-resume-"));
+    tempDirs.push(tempDir);
+    const binDir = join(tempDir, "bin");
+    await mkdir(binDir);
+    const redeployLogPath = join(tempDir, "redeploy.log");
+
+    await writeExecutable(
+      join(binDir, "railway"),
+      String.raw`#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == "service" && "$2" == "list" ]]; then
+  printf '[{"name":"postgres","status":null},{"name":"kafka","status":"SUCCESS"},{"name":"gateway","status":"SUCCESS"}]\n'
+  exit 0
+fi
+if [[ "$1" == "scale" ]]; then
+  exit 2
+fi
+if [[ "$1" == "redeploy" ]]; then
+  service=""
+  while [[ $# -gt 0 ]]; do
+    if [[ "$1" == "--service" ]]; then
+      service="$2"
+      shift 2
+      continue
+    fi
+    shift
+  done
+  printf '%s\n' "$service" >> "__REDEPLOY_LOG_PATH__"
+  exit 0
+fi
+exit 2
+`.replace("__REDEPLOY_LOG_PATH__", "${RAILWAY_FAKE_REDEPLOY_LOG:?}"),
+    );
+
+    await writeJqShim(binDir);
+
+    const result = Bun.spawnSync(["bash", "scripts/railway-resume.sh"], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        PATH: `${binDir}:${process.env.PATH ?? ""}`,
+        RAILWAY_FAKE_REDEPLOY_LOG: redeployLogPath,
+        RAILWAY_DEMO_PROJECT_ID: "test-project",
+        RAILWAY_RESUME_INFRA_DELAY_SECONDS: "0",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(result.exitCode).toBe(0);
+    await expect(readFile(redeployLogPath, "utf8")).resolves.toBe(["postgres", "kafka", "gateway", ""].join("\n"));
   });
 });
 

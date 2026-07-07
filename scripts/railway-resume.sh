@@ -18,7 +18,6 @@ RESUME_ORDER=(
   web
 )
 
-DEFAULT_REGION="us-east4-eqdc4a"
 RESUME_INFRA_DELAY_SECONDS="${RAILWAY_RESUME_INFRA_DELAY_SECONDS:-30}"
 RESUME_INFRA_TIMEOUT_SECONDS="${RAILWAY_RESUME_INFRA_TIMEOUT_SECONDS:-300}"
 RESUME_INFRA_POLL_SECONDS="${RAILWAY_RESUME_INFRA_POLL_SECONDS:-10}"
@@ -35,14 +34,12 @@ Usage: scripts/railway-resume.sh [options]
 Defaults:
   project:     ${RAILWAY_DEMO_PROJECT_ID}
   environment: ${RAILWAY_DEMO_ENVIRONMENT}
-  region:      ${DEFAULT_REGION}
   infra delay: ${RESUME_INFRA_DELAY_SECONDS}s
   infra timeout: ${RESUME_INFRA_TIMEOUT_SECONDS}s
 
 Options:
   -e, --environment <name>  Railway environment
   -p, --project <id>        Railway project ID
-  -r, --region <region>     Railway region to scale
   -h, --help                Show this help
 
 Examples:
@@ -86,23 +83,8 @@ is_infra_service() {
 
 resume_service() {
   local service="$1"
-  local scale_output
-  echo "Resuming ${service} (${region}=1)..."
-  scale_output="$(railway scale "${railway_args[@]}" --service "$service" "${region}=1" 2>&1)"
-  printf '%s\n' "$scale_output"
-
-  if [[ "$service" == "postgres" || "$service" == "kafka" ]]; then
-    echo "Redeploying ${service} from source..."
-    railway redeploy "${railway_args[@]}" --service "$service" --from-source -y
-    return 0
-  fi
-
-  if is_infra_service "$service" || [[ "$scale_output" == *"Redeploy started"* ]]; then
-    return 0
-  fi
-
-  echo "Redeploying ${service}..."
-  railway redeploy "${railway_args[@]}" --service "$service" -y
+  echo "Resuming ${service} from source..."
+  railway redeploy "${railway_args[@]}" --service "$service" --from-source -y
 }
 
 wait_for_success() {
@@ -131,7 +113,6 @@ wait_for_success() {
 
 project="$RAILWAY_DEMO_PROJECT_ID"
 environment="$RAILWAY_DEMO_ENVIRONMENT"
-region="$DEFAULT_REGION"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -141,10 +122,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     -p | --project)
       project="${2:-}"
-      shift 2
-      ;;
-    -r | --region)
-      region="${2:-}"
       shift 2
       ;;
     -h | --help)
