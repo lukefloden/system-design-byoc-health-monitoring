@@ -127,3 +127,7 @@ For Railway, deploy the simulator as its own service with `SIMULATOR_ENABLED=fal
 - `stale`
 
 `stale` means the control plane cannot currently verify workload health. It must remain distinct from both `down` and initial UI loading.
+
+## Railway deployment
+
+How this project was deployed on Railway (services, settings, environment variable names, volumes) and how to redeploy it elsewhere: [docs/railway.md](docs/railway.md).
